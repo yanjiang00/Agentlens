@@ -3,3 +3,5 @@ __pycache__/
 .venv/
 .coverage
 .pytest_cache/
+web/node_modules/
+agentlens/static/

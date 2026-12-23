@@ -2,9 +2,37 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M2 preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
+**M3 preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
 
-Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm single-file undo from the terminal. The web dashboard and MCP integration are planned. AgentLens is a working title.
+Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm single-file undo in the local dashboard or terminal. No model key or AI account is required. MCP integration is planned.
+
+![AgentLens showing four observed file changes and six checkpoints in a mock session](docs/dashboard.png)
+
+## Try the dashboard
+
+On Linux, build the interface with Node.js 22.12+ and npm. Start the Python service from the repository root. For a container with the dashboard already bundled, follow the [Docker dashboard instructions](docs/docker.md#open-the-dashboard).
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+npm --prefix web ci
+npm --prefix web run build
+.venv/bin/python -m agentlens serve
+```
+
+In another terminal at the repository root, print a private link.
+
+```sh
+python3 -m agentlens dashboard
+```
+
+Open the link once within 60 seconds. Keep it private. Refreshing the tab preserves access. After restarting the service, request a new link to view the same history.
+
+1. Select **Run demo**. A mock agent changes four files in a new temporary project over about five seconds.
+2. Check **Activity** for the timeline and **Exclusions** for paths outside the latest checkpoint.
+3. After the process exits, open **File changes** and select **View diff** on `draft.txt`. Choose **Preview undo**, check the full path and reverse diff, then select **Restore file**. The activity feed records the verified result.
+
+The web demo leaves its temporary directory in place for recovery until you or the OS remove it. Historical diffs remain readable from the store. Undo needs the original workspace. Launch your own trusted commands with the [CLI](#run-a-controlled-session). The browser can start only the built-in demo.
 
 ## Try it in a temporary workspace
 
@@ -90,7 +118,7 @@ python3 -m agentlens --workspace /path/to/project undo 1 2 main.py
 - The scanner includes untracked files. It skips symbolic links, files with multiple hard links, special files, and [excluded names](agentlens/workspace.py) such as `.git`, `.env`, and `node_modules`. Review the exclusions before using sensitive projects. Backups are unencrypted.
 - The default store is `~/.local/share/agentlens`. To change it, pass `--data-dir /private/path` before the command each time. Use a dedicated directory outside the workspace with mode `0700`.
 - Limits are 10 MiB per file, 10,000 files per checkpoint, and 1 GiB of stored content. A failed scan can leave unreferenced content. There is no automatic cleanup yet.
-- Keep other editors, builds, and agents idle during recovery. The CLI checks for intervening edits but cannot lock out external writers. It restores file contents and basic permission bits. Ownership, timestamps, ACLs, and extended attributes are outside this preview's scope.
+- Keep other editors, builds, and agents idle during recovery. AgentLens checks for intervening edits but cannot lock out external writers. It restores file contents and basic permission bits. Ownership, timestamps, ACLs, and extended attributes are outside this preview's scope.
 
 ## Run the tests
 
@@ -101,6 +129,14 @@ With the service dependencies installed, run the full suite. Integration tests b
 ```
 
 For just the standard-library checkpoint tests, run `python3 -m unittest discover -s tests -p test_checkpoints.py`.
+
+For the optional browser smoke test, build the dashboard first. The test starts its own service with disposable storage.
+
+```sh
+.venv/bin/python -m pip install playwright
+.venv/bin/python -m playwright install chromium
+.venv/bin/python tests/dashboard_smoke.py
+```
 
 ## Principles
 

@@ -5,3 +5,12 @@
 !agentlens/
 agentlens/**
 !agentlens/*.py
+!web/
+web/**
+!web/package*.json
+!web/index.html
+!web/tsconfig.json
+!web/src/
+!web/src/*.tsx
+!web/src/*.ts
+!web/src/*.css

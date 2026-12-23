@@ -41,22 +41,25 @@ def publish(db, number, previous, current, stage):
         record(db, number, kind, path=path, before=previous.id, after=current.id)
 
 
-def session_rows(data, number=None, *, active=False, after=0, limit=100):
+def session_rows(data, number=None, *, active=False, after=0, limit=100, before=None):
     with database(data) as db:
         db.row_factory = sqlite3.Row
         rows = db.execute(
             "SELECT * FROM sessions WHERE id>? AND (? IS NULL OR id=?) "
-            "AND (?=0 OR ended IS NULL) ORDER BY id LIMIT ?",
-            (after, number, number, active, limit),
+            "AND (?=0 OR ended IS NULL) AND (? IS NULL OR id<?) ORDER BY id "
+            + ("DESC" if before is not None else "ASC") + " LIMIT ?",
+            (after, number, number, active, before, before, limit),
         )
         return [{key: row[key] for key in row.keys() if key != "workspace"} for row in rows]
 
 
-def event_rows(data, number, after, limit):
+def event_rows(data, number, after, limit, before=None, files=False):
     with database(data) as db:
         db.row_factory = sqlite3.Row
         rows = db.execute(
-            "SELECT * FROM events WHERE id>? AND (? IS NULL OR session_id=?) ORDER BY id LIMIT ?",
-            (after, number, number, limit),
+            "SELECT * FROM events WHERE id>? AND (? IS NULL OR session_id=?) "
+            "AND (? IS NULL OR id<?) AND (?=0 OR kind IN ('created','modified','deleted')) "
+            "ORDER BY id " + ("DESC" if before is not None else "ASC") + " LIMIT ?",
+            (after, number, number, before, before, files, limit),
         )
         return [dict(row) for row in rows]

@@ -1,14 +1,21 @@
 """Exercise the built image with fresh volumes and no host workspace."""
 
+import argparse
 import json
 import subprocess
 import time
+import urllib.request
 import uuid
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dashboard", action="store_true", help="also test host loopback port 8765")
+    args = parser.parse_args()
     project = "agentlens-test-" + uuid.uuid4().hex
     compose = ["docker", "compose", "-p", project, "-f", "compose.yaml"]
+    if args.dashboard:
+        compose.extend(["-f", "compose.dashboard.yaml"])
 
     def run(*args, answer=None):
         return subprocess.check_output(
@@ -28,6 +35,15 @@ def main():
     try:
         start()
         assert execute("id", "-u").strip() != "0"
+        if args.dashboard:
+            with urllib.request.urlopen("http://127.0.0.1:8765/", timeout=5) as response:
+                assert b"AgentLens" in response.read()
+        assert cli("dashboard").startswith("http://127.0.0.1:8765/#")
+        execute("python", "-I", "-c",
+                "import urllib.request as u, re; base = 'http://127.0.0.1:8765'; "
+                "html = u.urlopen(base).read().decode(); "
+                "assets = re.findall(r'/assets/[^\\\"]+', html); assert assets; "
+                "assert all(u.urlopen(base + path).status == 200 for path in assets)")
         execute("python", "-I", "-c", "open('note.txt','w').write('original')")
         session = json.loads(cli("run", "--", "python", "-I", "-c",
                                  "open('note.txt','w').write('edited')"))

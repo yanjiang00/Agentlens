@@ -1,0 +1,110 @@
+import { useEffect, useState } from 'react'
+import { Activity as Pulse, ArrowRight, ChevronLeft, ChevronRight, CircleCheck, FileMinus2,
+  FilePenLine, FilePlus2, Files, Info, ListFilter, RotateCcw, ShieldOff } from 'lucide-react'
+import { api, newest, timestamp, type Activity, type Session, type Summary } from './api'
+import { Inspector } from './dialogs'
+
+const tabs = ['File changes', 'Activity', 'Exclusions']
+const icons = [Files, Pulse, ShieldOff]
+const kinds = ['created', 'modified', 'deleted']
+const labels: Record<string, string> = {
+  baseline: 'Baseline saved', observed: 'Checkpoint saved', final: 'Final checkpoint',
+  preparing: 'Preparing session', running: 'Process started', exited: 'Process exited',
+  restored: 'Undo verified', degraded: 'Protection degraded', coverage_changed: 'Coverage changed',
+}
+
+export function Pager({page, more, back, next}: {
+  page: number, more: boolean, back: () => void, next: () => void
+}) {
+  if (!page && !more) return null
+  return <div className="pager">
+    <button disabled={!page} onClick={back}><ChevronLeft /> Newer</button>
+    <span>Page {page + 1}</span>
+    <button disabled={!more} onClick={next}>Older <ChevronRight /></button>
+  </div>
+}
+
+function Row({event, inspect}: {event: Activity, inspect: () => void}) {
+  const {kind, path, detail, created, before_id, after_id} = event
+  const file = kinds.includes(kind)
+  const Icon = ({created: FilePlus2, modified: FilePenLine, deleted: FileMinus2,
+    restored: RotateCcw} as Record<string, typeof Pulse>)[kind] || CircleCheck
+  const body = <>
+    <span className="filename"><span className={'fileicon ' + kind}><Icon /></span>
+      <span>{file ? path : (labels[kind] || kind.replaceAll('_', ' '))}
+        {!file && (path || detail) && <small>{path || detail}</small>}</span>
+    </span>
+    <span>{file && <span className={'badge ' + kind}>{kind}</span>}</span>
+    <span className="pair">{before_id && <>#{before_id} <ArrowRight /></>}{after_id && '#' + after_id}</span>
+    <time>{timestamp(created)}</time>
+    {file && <span className="view">View diff <ChevronRight /></span>}
+  </>
+  return file ? <button className="row" onClick={inspect}>{body}</button> :
+    <div className="row">{body}</div>
+}
+
+export function Timeline({session, summary, revision, done}: {
+  session: Session, summary?: Summary, revision: number, done: (text: string) => void
+}) {
+  const [tab, setTab] = useState(0)
+  const [pages, setPages] = useState([newest])
+  const [events, setEvents] = useState<Activity[]>()
+  const [coverage, setCoverage] = useState<Summary>()
+  const [event, inspect] = useState<Activity>()
+  const [error, setError] = useState('')
+  const page = pages.length - 1
+  const before = pages[page]
+  const size = 10
+  useEffect(() => {
+    let current = true
+    const prefix = 'events?session_id=' + session.id + '&files=' + (tab === 0)
+    const result = tab === 2 ?
+      api<Summary>('sessions/' + session.id + '/summary?limit=' + size + '&offset=' + page * size)
+      : api<Activity[]>(prefix + '&before=' + before + '&limit=' + (size + 1))
+    result.then(rows => {
+      if (!current) return
+      setError('')
+      if (Array.isArray(rows)) setEvents(rows)
+      else setCoverage(rows)
+    }).catch(err => current && setError(err.message))
+    return () => { current = false }
+  }, [session.id, revision, before, page, tab])
+
+  function navigate(index: number, cursors: number[]) {
+    setTab(index)
+    setPages(cursors)
+    setEvents(undefined)
+    setCoverage(undefined)
+  }
+
+  return <section className="panel">
+    <nav>{tabs.map((name, i) => {
+      const Icon = icons[i]
+      return <button key={i} aria-pressed={i === tab} onClick={() => navigate(i, [newest])}>
+        <Icon />{name}{i === 2 && summary && <b>{summary.excluded}</b>}
+      </button>
+    })}</nav>
+    {error && <p className="warning">{error}</p>}
+    {tab === 2 ? <>
+      <div className="note"><Info />{coverage?.latest ?
+        'Excluded paths at checkpoint #' + coverage.latest + '. Their contents cannot be restored.' :
+        'Waiting for checkpoint coverage.'}</div>
+      {coverage?.skipped.map(([path, reason]) =>
+        <div className="excluded" key={path}><code>{path}</code><span>{reason}</span></div>)}
+      {coverage?.latest && !coverage.excluded && <div className="empty">No excluded paths.</div>}
+    </> : <>
+      <div className="row headings"><span>{tab ? 'Event' : 'File path'}</span><span>Change</span>
+        <span>Checkpoints</span><span>Local time</span></div>
+      {events?.slice(0, size).map(row =>
+        <Row key={row.id} event={row} inspect={() => inspect(row)} />)}
+      {!events?.length && !error && <div className="empty"><ListFilter />
+        {events ? 'No changes observed on this page.' : 'Loading activity…'}</div>}
+      <div className="note"><Info />Changes come from workspace checkpoints. Other processes may have edited these files.</div>
+    </>}
+    <Pager page={page} more={tab === 2 ? (coverage?.excluded || 0) > (page + 1) * size :
+      (events?.length || 0) > size} back={() => navigate(tab, pages.slice(0, -1))}
+      next={() => navigate(tab, [...pages, events?.[size - 1]?.id || newest])} />
+    {event && <Inspector event={event} idle={!!session.ended} close={() => inspect(undefined)}
+      done={text => {inspect(undefined); done(text)}} />}
+  </section>
+}

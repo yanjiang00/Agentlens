@@ -1,6 +1,6 @@
 # Architecture draft
 
-The [M2 preview](../README.md) implements a local service for controlled sessions and live observation. Manual checkpoints, diffs, and recovery run in the CLI. Both paths use the same SQLite database, immutable file contents, and directory lock. This document also describes the planned dashboard and MCP integration. See [repository research](repository-research.md) for supporting references.
+The [M3 preview](../README.md) implements a local dashboard for controlled sessions, live observation, diffs, and confirmed single-file recovery. The CLI and dashboard share the same SQLite database, immutable file contents, and directory lock. This document also describes the planned MCP integration. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 
@@ -32,9 +32,9 @@ flowchart TD
 | API / events | Paginated queries, controlled writes, post-commit notifications, and reconnection catch-up |
 | Agent adapters (later) | Per-CLI launch methods, inherited authentication, exit semantics, and optional structured events |
 
-The service uses Python, FastAPI, SQLite, psutil, and Watchdog. [Service dependencies](../requirements.txt) are pinned. React with TypeScript and the official MCP SDK are planned.
+The service uses Python, FastAPI, SQLite, psutil, and Watchdog. [Service dependencies](../requirements.txt) are pinned. Vite builds the React and TypeScript dashboard into `agentlens/static`. The service and CLI also work without that build. The official MCP SDK is planned.
 
-### M2 implementation
+### Session supervision
 
 One service holds a lock on `service.lock` per data directory. Each session has a monitor thread and a recursive Watchdog observer. Checkpoint writers acquire the same store lock used by manual CLI commands. A session reserves its resolved workspace in SQLite before capture and releases it after completion. The launcher waits on a pipe until the baseline, process identity, and monitor are ready. If the service dies before releasing the launcher, EOF cancels execution.
 
@@ -105,9 +105,11 @@ After a restart, inspect unfinished recovery journals and actual file contents. 
 
 ## 5. Local API
 
-The M2 service listens on `127.0.0.1:8765` by default. Each startup creates a fresh bearer token in `service.token` in the private data directory. The CLI reads it automatically. HTTP and WebSocket clients must send `Authorization: Bearer <token>` and the matching loopback Host including the port. If supplied, Origin must match the service's HTTP origin. Anyone with the token can start commands with the service user's privileges.
+The service listens on `127.0.0.1:8765` by default. Each startup creates a fresh bearer token in `service.token` in the private data directory. The CLI reads it automatically and sends `Authorization: Bearer <token>`. Anyone with this token can start commands with the service user's privileges. All requests must provide the matching loopback Host including the port. If supplied, Origin must match the service's HTTP origin.
 
-List queries accept `after` (exclusive numeric cursor, default 0) and `limit` (1–500, default 100). Resume from the last received ID. Event IDs increase across sessions. A WebSocket connection first replays committed events after the cursor, then polls SQLite for new events every 250 ms. Each message contains one JSON event.
+The public page and assets contain no workspace data. The `dashboard` command requests a single-use ticket valid for 60 seconds. The browser removes the ticket from the URL fragment and exchanges it for a separate service-scoped bearer token stored in `sessionStorage`. This credential allows reads, the fixed demo, stop requests and confirmed recovery. Only the CLI credential permits arbitrary launches or link issuance. Browser WebSockets offer `agentlens` and the browser token in the subprotocol header, require the exact Origin, and negotiate only `agentlens`. Restarting the service invalidates all credentials and outstanding previews.
+
+Session and event lists accept `after` (exclusive numeric cursor, default 0) and `limit` (1–500, default 100). Supplying `before` returns rows below that ID in descending order. Use `files=true` to limit events to observed file changes. Event IDs increase across sessions. A WebSocket connection first replays committed events after the cursor, then polls SQLite for new events every 250 ms. The dashboard resumes from the last received ID and refreshes the visible page.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -117,8 +119,15 @@ List queries accept `after` (exclusive numeric cursor, default 0) and `limit` (1
 | `POST /api/sessions/{id}/stop` | Request graceful termination. Supply `?force=true` only after a three-second grace period |
 | `GET /api/events?session_id=1&after=0` | Fetch events, optionally filtered by session |
 | `WS /api/events?session_id=1&after=0` | Stream the same events with an optional session filter and cursor |
+| `POST /api/dashboard/link` | Request a single-use link ticket with the CLI credential |
+| `POST /api/dashboard/connect` | Exchange a JSON `ticket` for the dashboard credential |
+| `POST /api/demo` | Start the fixed mock in a new temporary directory |
+| `GET /api/sessions/{id}/summary` | Count distinct changed paths and checkpoints, and list excluded paths with `offset` and `limit` |
+| `GET /api/events/{id}/diff` | Compare stored versions of a file without reading its current contents |
+| `POST /api/recovery-plans` | Supply `{"event_id":1}` to preview a reverse diff with its workspace, path, and single-use ID |
+| `POST /api/recovery-plans/{id}/execute` | Supply `{"confirm":true}` to revalidate and execute, or `{"confirm":false}` to discard |
 
-File events reference `before_id` and `after_id` checkpoints. Their paths are workspace-relative. Run `diff` or `undo` locally with those IDs. HTTP recovery endpoints are deferred to the dashboard milestone.
+File events reference `before_id` and `after_id` checkpoints. Their paths are workspace-relative. The server derives all recovery inputs from the recorded change. Plans expire after two minutes. Execution reacquires the store lock, checks the original directory identity, verifies that the workspace remains idle and compares the current file with its preview state. Content diffs are omitted for binary data and versions above 128 KiB. A verified dashboard undo appends a `restored` event. Use CLI `history` to inspect the recovery journal after an interruption.
 
 Bind only to loopback in the first release. Validate Host and browser Origin, reject cross-site writes, and protect HTTP and WebSocket access with locally generated credentials. Generate credentials automatically; users do not need to purchase or supply a model API key. Serve static pages, queries, and control endpoints from the same origin. Do not enable CORS by default or support public deployment.
 

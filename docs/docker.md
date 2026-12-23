@@ -32,6 +32,19 @@ Review the reverse diff. Type `yes` to apply the change. Undoing file creation d
 
 Stop active tasks first with `docker compose exec agentlens agentlens stop 1` or wait for them to exit. Then use `docker compose down`. Adding `--volumes` deletes the named workspace and checkpoint history for that Compose project.
 
+## Open the dashboard
+
+The image includes the built React dashboard. The [dashboard override](../compose.dashboard.yaml) publishes port 8765 on host loopback only. Finish any active sessions before switching configurations because Compose can recreate the service.
+
+```sh
+docker compose -f compose.yaml -f compose.dashboard.yaml up --build --detach --wait
+docker compose exec agentlens agentlens dashboard
+```
+
+Open the private single-use link on the Docker host within 60 seconds. Choose **Run demo** or launch a trusted batch command with the CLI inside the container. Use the same Compose files for subsequent `up` commands. To include a mounted project, append `-f compose.workspace.yaml` before `up` after configuring the workspace below.
+
+Inside Docker this override makes the listener reachable on the container network. Keep the network private, keep the host binding on `127.0.0.1`, and do not forward the service. Temporary demo directories disappear on container recreation. Committed history stays in the history volume.
+
 ## Mount an existing project
 
 The optional [workspace override](../compose.workspace.yaml) replaces the workspace volume with a writable bind mount. Commands and recovery will change real files. Pick an existing project directory and use a unique Compose project name per workspace to keep histories separate. Avoid switching mounts under a running service.
@@ -71,8 +84,10 @@ To reproduce the container check locally, use the same image name for the build 
 
 ```sh
 docker compose build
-python3 tests/docker_smoke.py
+python3 tests/docker_smoke.py --dashboard
 ```
+
+The test checks the dashboard HTML and bundled assets. Omit `--dashboard` to skip publishing the port when it is already in use.
 
 Only pushing a tag matching `vMAJOR.MINOR.PATCH`, for example `v0.1.0`, enables publication. After all checks pass, the publish job loads the two tested image archives and uses the workflow's [GitHub token](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images) to push them to GHCR. It combines them into a [multi-platform image](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/) under the version tag. The registry name follows the lowercase repository path. The workflow leaves `latest` untouched. Repository settings must allow package writes, and package visibility determines who can pull.
 

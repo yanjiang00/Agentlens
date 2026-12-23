@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import secrets
 import sqlite3
 
@@ -13,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 
 from .activity import event_rows, session_rows
+from .dashboard import add_dashboard
 from .supervisor import Supervisor
 from .workspace import Refused
 
@@ -23,10 +25,31 @@ class Launch(BaseModel):
 
 
 class LocalAccess:
-    def __init__(self, app, *, port, token):
+    def __init__(self, app, *, port, token, browser_token):
         self.app = app
         self.host = f"127.0.0.1:{port}"
         self.auth = f"Bearer {token}".encode()
+        self.browser = browser_token.encode()
+
+    def authorized(self, scope, headers):
+        auth = headers.getlist("authorization")
+        if len(auth) == 1 and secrets.compare_digest(auth[0].encode(), self.auth):
+            return True
+        if scope["type"] == "websocket":
+            protocols = scope["subprotocols"]
+            return (headers.get("origin") == "http://" + self.host and len(protocols) == 2
+                    and protocols[0] == "agentlens"
+                    and secrets.compare_digest(protocols[1].encode(), self.browser))
+        path, method = scope["path"], scope["method"]
+        if method == "GET" and (path == "/" or path.startswith("/assets/")):
+            return True
+        if method == "POST" and path == "/api/dashboard/connect":
+            return True
+        if len(auth) != 1 or not secrets.compare_digest(auth[0].encode(), b"Bearer " + self.browser):
+            return False
+        return method == "GET" or (method == "POST" and re.fullmatch(
+            r"/api/(demo|sessions/[0-9]+/stop|recovery-plans(/[a-f0-9]{64}/execute)?)", path
+        ))
 
     async def __call__(self, scope, receive, send):
         if scope["type"] in ("http", "websocket"):
@@ -34,8 +57,7 @@ class LocalAccess:
             allowed = (
                 headers.getlist("host") == [self.host]
                 and headers.getlist("origin") in ([], ["http://" + self.host])
-                and len(headers.getlist("authorization")) == 1
-                and secrets.compare_digest(headers["authorization"].encode(), self.auth)
+                and self.authorized(scope, headers)
             )
             if not allowed:
                 if scope["type"] == "websocket":
@@ -43,12 +65,27 @@ class LocalAccess:
                 else:
                     await JSONResponse({"detail": "Access denied"}, 403)(scope, receive, send)
                 return
-        await self.app(scope, receive, send)
+
+        async def secured(message):
+            if message["type"] == "http.response.start":
+                message["headers"].extend([
+                    (b"cache-control", b"no-store"),
+                    (b"referrer-policy", b"no-referrer"),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"content-security-policy", b"default-src 'self'; base-uri 'none'; "
+                     b"frame-ancestors 'none'; object-src 'none'; connect-src 'self' ws://"
+                     + self.host.encode()),
+                ])
+            await send(message)
+
+        await self.app(scope, receive, secured)
 
 
 def make_app(supervisor, port, token):
     app = FastAPI(openapi_url=None)
-    app.add_middleware(LocalAccess, port=port, token=token)
+    browser_token = secrets.token_hex(32)
+    app.add_middleware(LocalAccess, port=port, token=token, browser_token=browser_token)
+    add_dashboard(app, supervisor, browser_token)
     data = supervisor.data
 
     @app.exception_handler(Refused)
@@ -62,9 +99,10 @@ def make_app(supervisor, port, token):
         app.add_exception_handler(error, unavailable)
 
     @app.get("/api/sessions")
-    def sessions(after: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500)):
+    def sessions(after: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500),
+                 before: int | None = Query(None, ge=1)):
         supervisor.reconcile()
-        return session_rows(data, after=after, limit=limit)
+        return session_rows(data, after=after, limit=limit, before=before)
 
     @app.get("/api/sessions/{number}")
     def session(number: int):
@@ -87,12 +125,13 @@ def make_app(supervisor, port, token):
 
     @app.get("/api/events")
     def events(session_id: int | None = None, after: int = Query(0, ge=0),
-               limit: int = Query(100, ge=1, le=500)):
-        return event_rows(data, session_id, after, limit)
+               limit: int = Query(100, ge=1, le=500),
+               before: int | None = Query(None, ge=1), files: bool = False):
+        return event_rows(data, session_id, after, limit, before, files)
 
     @app.websocket("/api/events")
     async def stream(ws: WebSocket, session_id: int | None = None, after: int = 0):
-        await ws.accept()
+        await ws.accept(subprotocol="agentlens" if "agentlens" in ws.scope["subprotocols"] else None)
         try:
             while True:
                 batch = await run_in_threadpool(event_rows, data, session_id, after, 100)
@@ -125,7 +164,11 @@ def serve(data, port):
         try:
             with os.fdopen(fd, "w") as stream:
                 stream.write(token)
-            uvicorn.run(make_app(supervisor, port, token), host="127.0.0.1", port=port,
+            # Only the opt-in Compose override publishes a port, on host loopback.
+            published = (os.path.isfile("/.dockerenv")
+                         and os.getenv("AGENTLENS_CONTAINER_PORT") == str(port))
+            host = "0.0.0.0" if published else "127.0.0.1"
+            uvicorn.run(make_app(supervisor, port, token), host=host, port=port,
                         access_log=False, proxy_headers=False)
         finally:
             credentials.unlink(missing_ok=True)

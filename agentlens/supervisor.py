@@ -97,7 +97,7 @@ class Supervisor:
                     else:
                         finish(db, number, "interrupted")
 
-    def start(self, workspace, argv):
+    def start(self, workspace, argv, *, name=None):
         self.reconcile()
         with open_store(workspace, self.data, wait=True) as (root, store):
             store.require_idle()
@@ -108,7 +108,7 @@ class Supervisor:
                 with db:
                     number = db.execute(
                         "INSERT INTO sessions(workspace,root,name) VALUES(?,?,?)",
-                        (store.workspace, str(store.root_path), Path(argv[0]).name),
+                        (store.workspace, str(store.root_path), name or Path(argv[0]).name),
                     ).lastrowid
                     record(db, number, "preparing")
                 job = Job(self, number, store)

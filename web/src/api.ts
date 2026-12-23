@@ -1,0 +1,100 @@
+export type Session = {
+  id: number
+  root: string
+  name: string
+  state: string
+  protection: string
+  detail: string | null
+  pid: number | null
+  cpu_percent: number | null
+  rss_bytes: number | null
+  sample_error: string | null
+  started: string
+  ended: string | null
+  exit_code: number | null
+  final: number | null
+}
+
+export type Activity = {
+  id: number
+  kind: string
+  path: string | null
+  before_id: number | null
+  after_id: number | null
+  detail: string | null
+  created: string
+}
+
+export type Summary = {
+  files: number
+  points: number
+  latest: number | null
+  excluded: number
+  skipped: [string, string][]
+}
+
+export type Plan = {id: string, root: string, path: string, diff: string}
+
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch('/api/' + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      Authorization: 'Bearer ' + (sessionStorage.token || ''),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  if (response.status === 403) {
+    sessionStorage.removeItem('token')
+    window.dispatchEvent(new Event('disconnected'))
+  }
+  const value = await response.json()
+  if (!response.ok) throw new Error(value.detail || 'Request failed')
+  return value
+}
+
+export async function connect() {
+  const ticket = location.hash.slice(1)
+  if (ticket) {
+    history.replaceState(null, '', location.pathname)
+    const result = await api<{token: string}>('dashboard/connect', {ticket})
+    if (sessionStorage.token !== result.token) sessionStorage.removeItem('selection')
+    sessionStorage.token = result.token
+  }
+  return Boolean(sessionStorage.token)
+}
+
+export function follow(id: number, after: number, refresh: () => void,
+                       status: (connected: boolean) => void) {
+  let socket: WebSocket
+  let timer: number
+  let closed = false
+  function open() {
+    socket = new WebSocket('ws://' + location.host + '/api/events?session_id=' + id +
+      '&after=' + after, ['agentlens', sessionStorage.token])
+    socket.onopen = () => status(true)
+    socket.onmessage = event => {
+      after = JSON.parse(event.data).id
+      refresh()
+    }
+    socket.onclose = () => {
+      if (closed) return
+      status(false)
+      timer = window.setTimeout(open, 1500)
+    }
+  }
+  open()
+  return () => {
+    closed = true
+    clearTimeout(timer)
+    socket.close()
+  }
+}
+
+export const newest = Number.MAX_SAFE_INTEGER
+export const clock = (raw: string) => new Date(raw.replace(' ', 'T') + 'Z')
+export const timestamp = (raw: string) => clock(raw).toLocaleTimeString('en-GB')
+export function state(row: Session) {
+  if (row.state === 'exited') return row.exit_code === 0 ? 'Completed' : 'Exited'
+  return row.state[0].toUpperCase() + row.state.slice(1)
+}

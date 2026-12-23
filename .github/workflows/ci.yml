@@ -49,14 +49,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check both Compose configurations
+      - name: Check Compose configurations
         env:
           AGENTLENS_WORKSPACE: ${{ runner.temp }}
         run: |
           docker compose config --quiet
           docker compose -f compose.yaml -f compose.workspace.yaml config --quiet
+          docker compose -f compose.yaml -f compose.dashboard.yaml config --quiet
       - run: docker compose build
-      - run: python3 tests/docker_smoke.py
+      - run: python3 tests/docker_smoke.py --dashboard
       - name: Save tested release image
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: docker image save -o "${{ matrix.arch }}.tar" "$AGENTLENS_IMAGE"

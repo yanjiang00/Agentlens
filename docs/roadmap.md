@@ -1,6 +1,6 @@
 # Development roadmap
 
-The [M2 service preview](../README.md) is available. M3 and later milestones are planned.
+The [M3 dashboard preview](../README.md#try-the-dashboard) is available locally. M4 and later milestones are planned.
 
 The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains in M6.
 
@@ -19,7 +19,7 @@ Deliver the Python core, SQLite metadata, content storage, mock scenarios in iso
 
 Acceptance: demonstrate modification → diff → preview → confirmed recovery in a temporary directory without an AI account. Historical undo must not silently overwrite subsequent manual edits.
 
-## M2: Add controlled sessions and observation (current preview)
+## M2: Add controlled sessions and observation
 
 Deliver the background service, supervisor, file-event handling, reconciliation scans, resource sampling, and history query API.
 
@@ -30,7 +30,7 @@ Deliver the background service, supervisor, file-event handling, reconciliation 
 
 Acceptance: capture the baseline before the agent's first write; reconcile protected files in the final scan after stopping; retain valid committed snapshots after abnormal service exit.
 
-## M3: Build a usable local Dashboard
+## M3: Build a usable local dashboard (current preview)
 
 Deliver session lists, basic CPU/memory views, activity timelines, diffs, and recovery confirmation pages.
 

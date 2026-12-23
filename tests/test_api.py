@@ -63,6 +63,94 @@ class ServiceTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def api(self, path, body=None, *, status=200, headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            auth = self.headers if headers is None else headers
+            connection.request("GET" if body is None else "POST", "/api/" + path,
+                               None if body is None else json.dumps(body),
+                               {**auth, "Content-Type": "application/json"})
+            response = connection.getresponse()
+            self.assertEqual(response.status, status, path)
+            return json.loads(response.read())
+        finally:
+            connection.close()
+
+    def browser(self):
+        url = subprocess.check_output([*self.cli, "dashboard"], text=True).strip()
+        self.assertTrue(url.startswith(f"http://127.0.0.1:{self.port}/#"))
+        ticket = {"ticket": url.split("#")[1]}
+        token = self.api("dashboard/connect", ticket, headers={})["token"]
+        self.api("dashboard/connect", ticket, headers={}, status=409)
+        return {"Authorization": f"Bearer {token}"}
+
+    def test_dashboard_privileges_and_stream(self):
+        browser = self.browser()
+        self.assertNotEqual(browser, self.headers)
+        self.assertEqual(self.status(browser), 200)
+        self.api("sessions", {}, headers=browser, status=403)
+        self.api("dashboard/link", {}, headers=browser, status=403)
+        self.api("demo", {}, headers={**browser, "Origin": "https://invalid.example"}, status=403)
+        url = f"ws://127.0.0.1:{self.port}/api/events"
+        origin = f"http://127.0.0.1:{self.port}"
+        protocols = ["agentlens", browser["Authorization"].split()[1]]
+        with self.assertRaises(InvalidStatus):
+            connect(url, subprotocols=protocols, origin="https://invalid.example", proxy=None)
+        with connect(url, subprotocols=protocols, origin=origin, proxy=None) as feed:
+            self.assertEqual(feed.subprotocol, "agentlens")
+            row = self.cli_json("run", "--", sys.executable, "-I", "-c", "pass")
+            self.assertEqual(json.loads(feed.recv(timeout=4))["session_id"], row["id"])
+        self.shutdown(self.server)
+        self.start_service()
+        self.assertEqual(self.status(browser), 403)
+        self.assertEqual(self.api("sessions", headers=self.browser())[0]["id"], row["id"])
+
+    def test_preview_conflict_confirmation_and_history(self):
+        note = self.root / "note"
+        note.write_text("before")
+        (self.root / ".env").touch()
+        row = self.cli_json("run", "--", sys.executable, "-I", "-c",
+                            "open('note','w').write('edited'); open('other','w').close()")
+        self.headers = self.browser()
+        for _ in range(100):
+            if self.api("sessions/1")["ended"]:
+                break
+            time.sleep(.05)
+        summary = self.api("sessions/1/summary")
+        self.assertEqual(summary["files"], 2)
+        self.assertEqual(summary["skipped"], [[".env", "excluded by name"]])
+        latest, = self.api("events?files=true&limit=1&before=999")
+        change, = self.api(f"events?files=true&limit=1&before={latest['id']}")
+        self.assertEqual(change["session_id"], row["id"])
+        diff = f"events/{change['id']}/diff"
+        self.assertIn("+edited", self.api(diff)["diff"])
+
+        def preview():
+            return self.api("recovery-plans", {"event_id": change["id"]})
+
+        def execute(plan, confirm, status=200):
+            return self.api(f"recovery-plans/{plan['id']}/execute",
+                            {"confirm": confirm}, status=status)
+
+        cancelled = preview()
+        self.assertEqual(cancelled["path"], "note")
+        self.assertIn("+before", cancelled["diff"])
+        self.assertFalse(execute(cancelled, False)["restored"])
+        execute(cancelled, True, 409)
+        stale = preview()
+        note.write_text("manual edit")
+        execute(stale, True, 409)
+        self.assertEqual(note.read_text(), "manual edit")
+        note.write_text("edited")
+        plan = preview()
+        execute(plan, "false", 422)
+        self.assertTrue(execute(plan, True)["restored"])
+        execute(plan, True, 409)
+        self.assertEqual(note.read_text(), "before")
+        self.assertEqual(self.api("events?before=999&limit=1")[0]["kind"], "restored")
+        self.root.rename(self.root.with_name("moved"))
+        self.assertIn("+edited", self.api(diff)["diff"])
+
     def test_http_and_websocket_access_and_replay(self):
         self.assertEqual(self.status({}), 403)
         self.assertEqual(self.status({**self.headers, "Host": "invalid.example"}), 403)

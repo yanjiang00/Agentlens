@@ -1,3 +1,11 @@
+# The runtime needs only static assets. Keep Node native during cross-builds.
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS dashboard
+WORKDIR /build/web
+COPY web/package*.json ./
+RUN npm ci --no-audit --no-fund --ignore-scripts
+COPY web/ ./
+RUN npm run build
+
 FROM python:3.13-slim-bookworm
 
 LABEL org.opencontainers.image.title="AgentLens" \
@@ -20,6 +28,8 @@ RUN test "$AGENTLENS_UID" -gt 0 && test "$AGENTLENS_GID" -gt 0 \
     && chmod 0755 /usr/local/bin/agentlens
 
 COPY agentlens/ agentlens/
+COPY --from=dashboard /build/agentlens/static agentlens/static/
+COPY --from=dashboard /build/web/node_modules/@fontsource-variable/inter/LICENSE INTER-LICENSE
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER agentlens
 WORKDIR /workspace

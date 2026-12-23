@@ -1,0 +1,248 @@
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { ArrowRight, Boxes, ChevronRight, CircleCheck, CircleHelp, Clock3, Cpu, Database,
+  FileDiff, Folder, HardDrive, History, Layers, Menu, Play, ShieldCheck, Square, Terminal, X } from 'lucide-react'
+import { api, clock, connect, follow, newest, state, timestamp, type Activity, type Session, type Summary } from './api'
+import { Dialog } from './dialogs'
+import { Pager, Timeline } from './activity'
+import './styles.css'
+
+function Brand() {
+  return <div className="brand"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
+    <path d="M7 25a13 13 0 1 1 7 5" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/>
+    <path d="M18 10v8l6 3M5 18l-1 8 8-2" stroke="currentColor" strokeWidth="3.6"
+      strokeLinecap="round" strokeLinejoin="round"/></svg>AgentLens</div>
+}
+
+function Help() {
+  return <>
+    <p>Run a trusted batch command from the project directory through AgentLens.</p>
+    <code>python3 -m agentlens --workspace /path/to/project run -- PROGRAM ARG</code>
+    <p>Or use <strong>Run demo</strong> to watch a mock agent edit a new temporary project. No model or account is needed.</p>
+    <p>Inspect a file diff and preview an undo after the session ends. Only the selected file can be restored. Pause other writers before confirming.</p>
+  </>
+}
+
+function SessionList({rows, selected, select, pages, paginate}: {
+  rows: Session[], selected: number, select: (id: number) => void,
+  pages: number[], paginate: (pages: number[]) => void
+}) {
+  return <>
+    <div className="sidehead"><Layers /> Sessions</div>
+    <div className="sessions">
+      {rows.slice(0, 10).map(row => <button key={row.id} aria-current={row.id === selected}
+        onClick={() => select(row.id)}>
+        <span><i className={row.state} title={state(row)} />{row.name} <small>#{row.id}</small></span>
+        <span className="folder">{row.root.split('/').pop()}</span>
+        <small>{clock(row.started).toLocaleDateString('en-US', {month:'short', day:'numeric'})}
+          {' · '}{timestamp(row.started)}</small>
+      </button>)}
+      {!rows.length && <p>No sessions yet</p>}
+    </div>
+    <Pager page={pages.length - 1} more={rows.length > 10} back={() => paginate(pages.slice(0,-1))}
+      next={() => paginate([...pages, rows[9].id])} />
+  </>
+}
+
+function SessionView({id}: {id: number}) {
+  const [session, setSession] = useState<Session>()
+  const [summary, setSummary] = useState<Summary>()
+  const [revision, setRevision] = useState(0)
+  const [live, setLive] = useState(false)
+  const [stop, setStop] = useState<'Stop' | 'Force stop'>()
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const refresh = () => setRevision(n => n + 1)
+
+  useEffect(() => {
+    let dispose: (() => void) | undefined
+    let cancelled = false
+    let retry: number
+    let batch = 0
+    function subscribe() {
+      api<Activity[]>('events?limit=1&before=' + newest + '&session_id=' + id).then(events => {
+        if (cancelled) return
+        refresh()
+        dispose = follow(id, events[0]?.id || 0, () => {
+          if (!batch) batch = window.setTimeout(() => {batch = 0; refresh()}, 120)
+        }, setLive)
+      }).catch(() => {if (!cancelled) retry = window.setTimeout(subscribe, 2000)})
+    }
+    subscribe()
+    return () => {cancelled = true; clearTimeout(batch); clearTimeout(retry); dispose?.()}
+  }, [id])
+
+  useEffect(() => {
+    let cancelled = false
+    async function update() {
+      try {
+        const path = 'sessions/' + id
+        const [row, stats] = await Promise.all([api<Session>(path), api<Summary>(path + '/summary?limit=1')])
+        if (!cancelled) {
+          setSession(row)
+          setSummary(stats)
+          setError('')
+        }
+      } catch (err) {
+        if (!cancelled) setError((err as Error).message)
+      }
+    }
+    update()
+    const timer = window.setInterval(live ? update : refresh, live ? 2500 : 3500)
+    return () => {cancelled = true; clearInterval(timer)}
+  }, [id, revision, live])
+
+  if (!session) return <p>{error || 'Loading session…'}</p>
+  const s = session
+  const metrics = [
+    {label:'Files changed', icon: FileDiff, value: summary?.files},
+    {label:'Checkpoints', icon: History, value: summary?.points},
+    {label:'CPU', icon: Cpu, value: s.cpu_percent?.toFixed(1), unit:'%'},
+    {label:'Memory', icon: HardDrive, value: s.rss_bytes == null ? null : (s.rss_bytes / 1048576).toFixed(1), unit:'MiB'},
+  ]
+  async function terminate() {
+    try {
+      setSession(await api<Session>('sessions/' + id + '/stop?force=' + (stop === 'Force stop'), {}))
+      refresh()
+    } catch (err) { setNotice((err as Error).message) }
+    setStop(undefined)
+  }
+  return <>
+    <div className="title">
+      <div>
+        <h1>{s.name} <span className={'badge ' + s.state}><i className={s.state} />{state(s)}</span></h1>
+        <p className="path"><Folder />{s.root}</p>
+      </div>
+      {(s.state === 'running' || s.state === 'stopping') &&
+        <button className="stop" onClick={() => setStop(s.state === 'stopping' ? 'Force stop' : 'Stop')}>
+          <Square />{s.state === 'stopping' ? 'Force stop' : 'Stop'}</button>}
+    </div>
+    <div className="meta">
+      <span><Clock3 />{clock(s.started).toLocaleDateString('en-US',{month:'short', day:'numeric', year:'numeric'})}
+        {' · '}{timestamp(s.started)} {s.ended && '– ' + timestamp(s.ended)}</span>
+      {s.pid && <span><Terminal />PID {s.pid}</span>}
+      {s.exit_code != null && <span>Exit {s.exit_code}</span>}
+      <span><ShieldCheck />{s.protection === 'healthy' ? 'Healthy' : 'Degraded'} protection</span>
+      <span className="live"><i className={live ? 'running' : 'unknown'} />{live ? 'Live feed' : 'Reconnecting'}</span>
+    </div>
+    {error && <p className="warning">{error}</p>}
+    {(s.protection !== 'healthy' || (s.ended && !s.final)) && <p className="warning">
+      {s.detail || 'Protection interrupted.'} {!s.final && 'No verified final checkpoint.'}</p>}
+    {notice && <p className={notice.startsWith('Undo verified') ? 'success' : 'warning'} role="status">
+      {notice}<button className="icon" aria-label="Dismiss" onClick={() => setNotice('')}><X /></button></p>}
+    <div className="metrics">{metrics.map(({label, icon: Icon, value, unit}) =>
+      <div key={label}>
+        <div><Icon />{label}</div><strong>{value ?? '—'}</strong>
+        {unit && value != null && <small>{unit}</small>}
+        {unit && s.ended && <small>last sample</small>}
+      </div>)}</div>
+    {s.sample_error && <p className="warning">{s.sample_error}</p>}
+    <Timeline session={s} summary={summary} revision={revision}
+      done={text => {setNotice(text); refresh()}} />
+    {stop && <Dialog title={stop + ' ' + s.name + '?'} close={() => setStop(undefined)}>
+      <section><p>{stop === 'Stop' ? 'Request graceful termination of the controlled process group.' :
+        'Force termination skips process cleanup. Wait at least three seconds after requesting a graceful stop.'}</p>
+        <code>Session #{s.id} · {s.root}</code></section>
+      <footer><button onClick={() => setStop(undefined)}>Cancel</button>
+        <button className="danger" onClick={terminate}>{stop}</button></footer>
+    </Dialog>}
+  </>
+}
+
+function Dashboard() {
+  const [rows, setRows] = useState<Session[]>()
+  const [selection, setSelection] = useState(Number(sessionStorage.selection))
+  const [pages, paginate] = useState([newest])
+  const [online, setOnline] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [help, setHelp] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const id = selection || rows?.[0]?.id || 0
+  useEffect(() => {
+    let cancelled = false
+    async function update() {
+      try {
+        const result = await api<Session[]>('sessions?limit=11&before=' + pages.at(-1))
+        if (!cancelled) {setRows(result); setOnline(true)}
+      } catch { if (!cancelled) setOnline(false) }
+    }
+    update()
+    const timer = setInterval(update, 3000)
+    return () => {cancelled = true; clearInterval(timer)}
+  }, [pages])
+
+  function select(number: number) {
+    setSelection(number)
+    setMenu(false)
+    sessionStorage.selection = number
+  }
+
+  async function run() {
+    setBusy(true)
+    setError('')
+    try {
+      const row = await api<Session>('demo', {})
+      paginate([newest])
+      select(row.id)
+    } catch (err) { setError((err as Error).message) }
+    finally { setBusy(false) }
+  }
+  const demo = <button className="primary" disabled={busy || !online} onClick={run}><Play />Run demo</button>
+  return <div className="layout">
+    <aside className={menu ? 'open' : ''}>
+      <Brand /><button className="icon dismiss" onClick={() => setMenu(false)} aria-label="Close sessions"><X /></button>
+      <SessionList rows={rows || []} selected={id} select={select} pages={pages} paginate={paginate} />
+      <div className="service"><Database /><div>Local service
+        <small><i className={online ? 'running' : 'unknown'} />{online ? 'Connected' : 'Connecting…'}</small></div></div>
+    </aside>
+    <div className="content">
+      <header className="top">
+        <button className="icon mobile" aria-label="Open sessions" onClick={() => setMenu(true)}><Menu /></button>
+        <div className="crumb">Sessions {id > 0 && <><ChevronRight /><strong>Session #{id}</strong></>}</div>
+        <button className="icon" aria-label="Help" onClick={() => setHelp(true)}><CircleHelp /></button>
+        {demo}
+      </header>
+      <main>
+        {error && <p className="warning">{error}</p>}
+        {!online && <p role="status">Connecting to the local service…</p>}
+        {id > 0 ? <SessionView key={id} id={id} /> : rows && <div className="intro">
+          <div className="art"><Boxes /><ArrowRight /><FileDiff /><ArrowRight /><CircleCheck /></div>
+          <h1>Review your first session</h1>
+          <p>Watch a mock agent edit a temporary project. Compare file versions and undo a change.</p>
+          {demo}<small>No AI account or API key required.</small>
+        </div>}
+      </main>
+    </div>
+    {help && <Dialog title="Using AgentLens" close={() => setHelp(false)}><section><Help /></section></Dialog>}
+  </div>
+}
+
+function App() {
+  const [ready, setReady] = useState<boolean>()
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    const disconnect = () => setReady(false)
+    window.addEventListener('disconnected', disconnect)
+    const login = () => {
+      setMessage('')
+      connect().then(setReady).catch(err => {setMessage(err.message); disconnect()})
+    }
+    window.addEventListener('hashchange', login)
+    login()
+    return () => {
+      window.removeEventListener('disconnected', disconnect)
+      window.removeEventListener('hashchange', login)
+    }
+  }, [])
+  if (ready === undefined) return null
+  return ready ? <Dashboard /> : <div className="login">
+    <Brand /><h1>Connect to your local service</h1>
+    {message && <p role="alert">{message}</p>}
+    <p>Run this command in a second terminal and open the private link within 60 seconds.</p>
+    <code>python3 -m agentlens {location.port !== '8765' && '--port ' + location.port + ' '}dashboard</code>
+    <p>Use the same data directory as the running service.</p>
+  </div>
+}
+
+createRoot(document.getElementById('root')!).render(<App />)

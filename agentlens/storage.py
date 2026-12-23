@@ -78,18 +78,13 @@ class Checkpoint:
         return self.files.get(path)
 
 
-class Store:
-    def __init__(self, db, blobs, root_path, root):
+class History:
+    """Read committed snapshots even if their original workspace is gone."""
+
+    def __init__(self, db, blobs, workspace):
         self.db = db
         self.blobs = blobs
-        self.root_path = root_path
-        info = os.fstat(root)
-        self.workspace = json.dumps([str(root_path), info.st_dev, info.st_ino])
-        self.used = sum(p.lstat().st_size for p in blobs.iterdir())
-
-    def check_root(self, root):
-        if not os.path.samestat(self.root_path.lstat(), os.fstat(root)):
-            raise Refused("Workspace directory changed")
+        self.workspace = workspace
 
     def load(self, version):
         if version is None:
@@ -102,6 +97,28 @@ class Store:
         if len(data) != version.size or digest(data) != version.digest:
             raise Refused(f"Failed integrity check for {version.digest}")
         return data
+
+    def checkpoint(self, number):
+        row = self.db.execute(
+            "SELECT manifest, skipped FROM checkpoints WHERE workspace=? AND id=?",
+            (self.workspace, number),
+        ).fetchone()
+        if row is None:
+            raise Refused(f"No checkpoint {number} for this workspace")
+        files = {path: Version(**v) for path, v in json.loads(row[0]).items()}
+        return Checkpoint(number, files, json.loads(row[1]))
+
+
+class Store(History):
+    def __init__(self, db, blobs, root_path, root):
+        self.root_path = root_path
+        info = os.fstat(root)
+        super().__init__(db, blobs, json.dumps([str(root_path), info.st_dev, info.st_ino]))
+        self.used = sum(p.lstat().st_size for p in blobs.iterdir())
+
+    def check_root(self, root):
+        if not os.path.samestat(self.root_path.lstat(), os.fstat(root)):
+            raise Refused("Workspace directory changed")
 
     def save(self, version, data):
         path = self.blobs / version.digest
@@ -148,16 +165,6 @@ class Store:
             if publish:
                 publish(self.db, checkpoint)
         return checkpoint
-
-    def checkpoint(self, number):
-        row = self.db.execute(
-            "SELECT manifest, skipped FROM checkpoints WHERE workspace=? AND id=?",
-            (self.workspace, number),
-        ).fetchone()
-        if row is None:
-            raise Refused(f"No checkpoint {number} for this workspace")
-        files = {path: Version(**v) for path, v in json.loads(row[0]).items()}
-        return Checkpoint(number, files, json.loads(row[1]))
 
     def history(self):
         return self.db.execute(

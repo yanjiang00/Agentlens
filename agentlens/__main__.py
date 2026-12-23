@@ -78,6 +78,7 @@ def parser():
     cli.add_argument("--port", type=int, default=8765, help="local service port (default 8765)")
     commands = cli.add_subparsers(dest="command", required=True)
     commands.add_parser("serve", help="run the local session service")
+    commands.add_parser("dashboard", help="print a single-use link for this browser session")
     run = commands.add_parser("run", help="launch a batch command through the service")
     run.add_argument("argv", nargs=argparse.REMAINDER, help="-- PROGRAM [ARG ...]")
     listing = commands.add_parser("sessions", help="list controlled sessions as JSON")
@@ -108,7 +109,9 @@ def request(args):
         raise Refused("Start the local service with 'python3 -m agentlens serve' first")
     headers = {"Authorization": "Bearer " + token_file.read_text()}
     method, body = "GET", None
-    if args.command == "run":
+    if args.command == "dashboard":
+        method, path = "POST", "/api/dashboard/link"
+    elif args.command == "run":
         argv = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
         if not argv:
             raise Refused("Expected run -- PROGRAM [ARG ...]")
@@ -128,7 +131,10 @@ def request(args):
         payload = json.loads(response.read())
         if response.status >= 400:
             raise Refused(str(payload["detail"]))
-        print(json.dumps(payload, indent=2))
+        if args.command == "dashboard":
+            print(f"http://127.0.0.1:{args.port}/#{payload['ticket']}")
+        else:
+            print(json.dumps(payload, indent=2))
     finally:
         connection.close()
 
@@ -145,7 +151,7 @@ def main():
         except KeyboardInterrupt:
             return
         return
-    if args.command in {"run", "sessions", "events", "stop"}:
+    if args.command in {"run", "sessions", "events", "stop", "dashboard"}:
         request(args)
         return
     if args.command == "demo":

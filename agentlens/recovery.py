@@ -2,6 +2,7 @@
 
 import difflib
 import time
+from dataclasses import dataclass
 
 from . import workspace
 from .workspace import Refused, parent, read_file, validate
@@ -46,8 +47,18 @@ def changes(store, first, second, path):
     return "".join(output)
 
 
-def undo(root, store, before_id, after_id, path, confirm):
-    """Offer one expiring preview. No plan survives this interaction."""
+@dataclass(frozen=True)
+class Plan:
+    workspace: str
+    before_id: int
+    after_id: int
+    path: str
+    original_stamp: tuple | None
+    deadline: float
+    preview: str
+
+
+def prepare_undo(root, store, before_id, after_id, path):
     store.require_idle()
     validate(path)
     if before_id >= after_id:
@@ -66,26 +77,40 @@ def undo(root, store, before_id, after_id, path, confirm):
 
     preview = changes(store, after, before, path)
     deadline = time.monotonic() + PREVIEW_SECONDS
-    if not confirm(preview):
-        return False
-    if time.monotonic() >= deadline:
+    return Plan(store.workspace, before_id, after_id, path, original_stamp, deadline, preview)
+
+
+def apply_undo(root, store, plan):
+    if time.monotonic() >= plan.deadline:
         raise Refused("Preview expired. Review the change again")
 
+    if store.workspace != plan.workspace:
+        raise Refused("Workspace directory changed")
+    store.require_idle()
     store.check_root(root)
+    path = plan.path
+    target = store.checkpoint(plan.before_id).version(path)
+    expected = store.checkpoint(plan.after_id).version(path)
     with parent(root, path) as (directory, name):
         current, data, stamp = read_file(directory, name)
-        if current != expected or stamp != original_stamp:
+        if current != expected or stamp != plan.original_stamp:
             raise Refused("File changed after preview. Review the change again")
         # Save or verify the exact bytes that are about to be replaced.
         if current is not None:
             store.save(current, data)
         restored = store.load(target)
-        number = store.begin_recovery(path, after_id, before_id)
+        number = store.begin_recovery(path, plan.after_id, plan.before_id)
         workspace.replace(directory, name, stamp, target, restored)
         if read_file(directory, name)[0] != target:
             raise Refused("Recovery could not be verified")
         store.finish(number, "verified")
     return True
+
+
+def undo(root, store, before_id, after_id, path, confirm):
+    """Offer one expiring preview. No plan survives this interaction."""
+    plan = prepare_undo(root, store, before_id, after_id, path)
+    return bool(confirm(plan.preview)) and apply_undo(root, store, plan)
 
 
 def reconcile(root, store):
