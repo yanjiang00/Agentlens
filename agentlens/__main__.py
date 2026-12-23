@@ -1,6 +1,8 @@
 """Run with python -m agentlens from the repository root."""
 
 import argparse
+import http.client
+import json
 import sqlite3
 import subprocess
 import sys
@@ -73,7 +75,20 @@ def parser():
     cli.add_argument("--workspace", type=Path, default=Path.cwd(), help="project directory")
     cli.add_argument("--data-dir", type=Path, default=Path.home() / ".local/share/agentlens",
                      help="private storage outside the workspace")
+    cli.add_argument("--port", type=int, default=8765, help="local service port (default 8765)")
     commands = cli.add_subparsers(dest="command", required=True)
+    commands.add_parser("serve", help="run the local session service")
+    run = commands.add_parser("run", help="launch a batch command through the service")
+    run.add_argument("argv", nargs=argparse.REMAINDER, help="-- PROGRAM [ARG ...]")
+    listing = commands.add_parser("sessions", help="list controlled sessions as JSON")
+    events = commands.add_parser("events", help="read session activity as JSON")
+    events.add_argument("id", type=int)
+    for sub in (listing, events):
+        sub.add_argument("--after", type=int, default=0, help="last ID already seen")
+        sub.add_argument("--limit", type=int, default=100, help="page size (1-500)")
+    stop = commands.add_parser("stop", help="request termination of a controlled session")
+    stop.add_argument("id", type=int)
+    stop.add_argument("--force", action="store_true", help="force stop after a graceful timeout")
     commands.add_parser("demo", help="run a mock agent in a disposable workspace")
     commands.add_parser("snapshot", help="capture the workspace")
     commands.add_parser("history", help="list checkpoints and recovery results")
@@ -87,8 +102,52 @@ def parser():
     return cli
 
 
+def request(args):
+    token_file = args.data_dir.expanduser() / "service.token"
+    if not token_file.is_file():
+        raise Refused("Start the local service with 'python3 -m agentlens serve' first")
+    headers = {"Authorization": "Bearer " + token_file.read_text()}
+    method, body = "GET", None
+    if args.command == "run":
+        argv = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
+        if not argv:
+            raise Refused("Expected run -- PROGRAM [ARG ...]")
+        method, path = "POST", "/api/sessions"
+        body = json.dumps({"workspace": str(args.workspace.resolve()), "argv": argv})
+        headers["Content-Type"] = "application/json"
+    elif args.command == "stop":
+        method, path = "POST", f"/api/sessions/{args.id}/stop?force={int(args.force)}"
+    else:
+        path = f"/api/{args.command}?after={args.after}&limit={args.limit}"
+        if args.command == "events":
+            path += f"&session_id={args.id}"
+    connection = http.client.HTTPConnection("127.0.0.1", args.port)
+    try:
+        connection.request(method, path, body, headers)
+        response = connection.getresponse()
+        payload = json.loads(response.read())
+        if response.status >= 400:
+            raise Refused(str(payload["detail"]))
+        print(json.dumps(payload, indent=2))
+    finally:
+        connection.close()
+
+
 def main():
     args = parser().parse_args()
+    if args.command == "serve":
+        try:
+            from .api import serve
+        except ModuleNotFoundError as exc:
+            raise Refused("Install the service dependencies from requirements.txt") from exc
+        try:
+            serve(args.data_dir, args.port)
+        except KeyboardInterrupt:
+            return
+        return
+    if args.command in {"run", "sessions", "events", "stop"}:
+        request(args)
+        return
     if args.command == "demo":
         demo()
         return
@@ -116,7 +175,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Refused, OSError, sqlite3.Error, subprocess.CalledProcessError, OverflowError) as exc:
+    except (Refused, OSError, sqlite3.Error, subprocess.CalledProcessError, OverflowError,
+            http.client.HTTPException, json.JSONDecodeError) as exc:
         sys.exit(f"AgentLens error - {exc}")
     except (EOFError, KeyboardInterrupt):
         sys.exit("Interrupted. Run history to check any pending recovery.")

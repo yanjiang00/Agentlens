@@ -30,6 +30,33 @@ CREATE TABLE IF NOT EXISTS recoveries (
     status TEXT NOT NULL DEFAULT 'pending',
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    root TEXT NOT NULL,
+    name TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'preparing',
+    protection TEXT NOT NULL DEFAULT 'healthy',
+    detail TEXT,
+    pid INTEGER, birth REAL, exit_code INTEGER,
+    baseline INTEGER REFERENCES checkpoints(id),
+    latest INTEGER REFERENCES checkpoints(id),
+    final INTEGER REFERENCES checkpoints(id),
+    cpu_percent REAL, rss_bytes INTEGER, children INTEGER, sample_error TEXT,
+    started TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ended TEXT
+);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    kind TEXT NOT NULL,
+    path TEXT,
+    before_id INTEGER REFERENCES checkpoints(id),
+    after_id INTEGER REFERENCES checkpoints(id),
+    detail TEXT,
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS session_events ON events(session_id, id);
 """
 
 
@@ -99,16 +126,28 @@ class Store:
         finally:
             Path(tmp).unlink(missing_ok=True)
 
-    def capture(self, root):
+    def require_idle(self):
+        for path, key in self.db.execute("SELECT root, workspace FROM sessions WHERE ended IS NULL"):
+            other = Path(path)
+            if (self.root_path.is_relative_to(other) or other.is_relative_to(self.root_path)
+                    or json.loads(key)[1:] == json.loads(self.workspace)[1:]):
+                raise Refused(f"Workspace overlaps an active or unverified session at {path!r}")
+
+    def capture(self, root, *, previous=None, publish=None):
         files, skipped = scan(root, self.save)
         self.check_root(root)
+        if previous and files == previous.files and skipped == previous.skipped:
+            return previous
         manifest = json.dumps({path: asdict(v) for path, v in files.items()})
         with self.db:
             row = self.db.execute(
                 "INSERT INTO checkpoints(workspace, manifest, skipped) VALUES (?, ?, ?)",
                 (self.workspace, manifest, json.dumps(skipped)),
             )
-        return Checkpoint(row.lastrowid, files, skipped)
+            checkpoint = Checkpoint(row.lastrowid, files, skipped)
+            if publish:
+                publish(self.db, checkpoint)
+        return checkpoint
 
     def checkpoint(self, number):
         row = self.db.execute(
@@ -149,8 +188,26 @@ class Store:
         )
 
 
+def prepare_data(data):
+    for directory in (data, data / "blobs"):
+        directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+        meta = directory.lstat()
+        if directory.is_symlink() or meta.st_uid != os.getuid() or meta.st_mode & 0o077:
+            raise Refused(f"Use a private data directory (mode 0700) at {directory}")
+
+
 @contextmanager
-def open_store(workspace, data_dir):
+def database(data, *, initialize=False):
+    with closing(sqlite3.connect(data / "history.sqlite3")) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        if initialize:
+            db.executescript(SCHEMA)
+        with db:
+            yield db
+
+
+@contextmanager
+def open_store(workspace, data_dir, *, wait=False):
     root_path = Path(workspace).resolve(strict=True)
     data = Path(data_dir).expanduser().resolve()
     if root_path in (Path("/"), Path.home().resolve()):
@@ -159,18 +216,11 @@ def open_store(workspace, data_dir):
         raise Refused("The data directory and workspace must be separate")
     root = os.open(root_path, DIR_FLAGS)
     try:
-        data.mkdir(parents=True, mode=0o700, exist_ok=True)
-        for directory in (data, data / "blobs"):
-            directory.mkdir(mode=0o700, exist_ok=True)
-            meta = directory.lstat()
-            if directory.is_symlink() or meta.st_uid != os.getuid() or meta.st_mode & 0o077:
-                raise Refused(f"Use a private data directory (mode 0700) at {directory}")
+        prepare_data(data)
         lock = os.open(data, DIR_FLAGS)
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with closing(sqlite3.connect(data / "history.sqlite3")) as db:
-                db.execute("PRAGMA foreign_keys=ON")
-                db.executescript(SCHEMA)
+            fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with database(data, initialize=True) as db:
                 yield root, Store(db, data / "blobs", root_path, root)
         finally:
             os.close(lock)

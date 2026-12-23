@@ -2,9 +2,9 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M1 preview · Linux · Python 3.11+ · Standard library only**
+**M2 preview · Linux · Python 3.11+**
 
-The CLI supports manual checkpoints, diffs, and single-file undo. Automatic observation, supervision of real agents, the web dashboard, and MCP integration are planned. AgentLens is a working title.
+Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm single-file undo from the terminal. The web dashboard and MCP integration are planned. AgentLens is a working title.
 
 ## Try it in a temporary workspace
 
@@ -16,7 +16,46 @@ python3 -m agentlens demo
 
 The demo captures a baseline, runs a mock agent in a separate process, and shows three changes. It then previews the reverse diff for `main.py`. Type `yes` to restore just that file or press Enter to cancel. The temporary workspace and its history are removed on exit. The demo needs no network access, model key, or AI account.
 
-## Inspect your own workspace
+## Run a controlled session
+
+The demo above and manual checkpoint commands use only the standard library. For controlled sessions, install the service dependencies and start the listener from the repository root in one terminal.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m agentlens serve
+```
+
+In another terminal at the repository root, try a short command in a fresh directory. The example creates a persistent checkpoint history in the default data directory.
+
+```sh
+project=$(mktemp -d)
+echo original > "$project/note.txt"
+python3 -m agentlens --workspace "$project" run -- python3 -I -c 'from pathlib import Path
+import time
+Path("note.txt").write_text("first edit\n")
+time.sleep(3)
+Path("note.txt").write_text("second edit\n")'
+python3 -m agentlens sessions
+```
+
+`run` returns the session as JSON as soon as the command starts. Check `sessions` again after the command exits. Use the actual `id` for `events`, and the `baseline` and `final` checkpoint IDs for `diff` and `undo`. The following example assumes session 1 and checkpoints 1 and 3.
+
+```sh
+python3 -m agentlens events 1
+python3 -m agentlens --workspace "$project" diff 1 3 note.txt
+python3 -m agentlens --workspace "$project" undo 1 3 note.txt
+```
+
+- To stop a running session, use `python3 -m agentlens stop 1`. If it still runs after three seconds, you can explicitly request `stop 1 --force`. The service never escalates automatically.
+- Commands inherit the service's environment and run without interactive input. Output is discarded. Launch only trusted commands. A process that creates a new OS session may escape tracking.
+- Use the same data directory for every command. Each store rejects overlapping active workspaces and blocks in-place undo while a session is active or unverified. Separate stores cannot coordinate these checks.
+- Stop managed commands before closing the service with Ctrl+C. Closing the service leaves running processes alone. On restart, `sessions` checks for survivors and marks interrupted runs. Commands are never replayed.
+- A `degraded` session has a gap in protection. Inspect `detail` and the event history. If `final` is null, the service has no verified end checkpoint.
+
+The service binds to loopback on port 8765. Use `--port` before the subcommand in both terminals to change it. See the [API and event feed](docs/architecture.md#5-local-api) for access and pagination.
+
+## Capture checkpoints manually
 
 Choose a small local project and pause other writers before each snapshot and throughout recovery. Run the first command before starting your agent. Run the remaining commands after it exits. Replace the sample path, checkpoint IDs, and filename with your own.
 
@@ -41,9 +80,13 @@ python3 -m agentlens --workspace /path/to/project undo 1 2 main.py
 
 ## Run the tests
 
+With the service dependencies installed, run the full suite. Integration tests bind temporary loopback ports and use disposable workspaces.
+
 ```sh
-python3 -m unittest discover -s tests -v
+.venv/bin/python -m unittest discover -s tests -v
 ```
+
+For just the standard-library checkpoint tests, run `python3 -m unittest discover -s tests -p test_checkpoints.py`.
 
 ## Principles
 

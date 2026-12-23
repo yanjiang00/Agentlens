@@ -1,12 +1,12 @@
 # Development roadmap
 
-The [M1 CLI preview](../README.md) is available. M2 and later milestones are planned.
+The [M2 service preview](../README.md) is available. M3 and later milestones are planned.
 
 ## M0: Planning baseline
 
 Deliver the product scope, architecture, reference research, and this roadmap. Define evidence, backup coverage, recovery conflicts, and first release boundaries. Do not install reference projects or import their code.
 
-## M1: Validate snapshots and recovery (current preview)
+## M1: Validate snapshots and recovery
 
 Deliver the Python core, SQLite metadata, content storage, mock scenarios in isolated temporary workspaces, and a minimal CLI.
 
@@ -17,7 +17,7 @@ Deliver the Python core, SQLite metadata, content storage, mock scenarios in iso
 
 Acceptance: demonstrate modification → diff → preview → confirmed recovery in a temporary directory without an AI account. Historical undo must not silently overwrite subsequent manual edits.
 
-## M2: Add controlled sessions and observation
+## M2: Add controlled sessions and observation (current preview)
 
 Deliver the background service, supervisor, file-event handling, reconciliation scans, resource sampling, and history query API.
 

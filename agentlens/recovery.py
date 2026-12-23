@@ -48,6 +48,7 @@ def changes(store, first, second, path):
 
 def undo(root, store, before_id, after_id, path, confirm):
     """Offer one expiring preview. No plan survives this interaction."""
+    store.require_idle()
     validate(path)
     if before_id >= after_id:
         raise Refused("Expected an earlier checkpoint followed by a later one")

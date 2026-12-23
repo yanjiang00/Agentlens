@@ -1,6 +1,6 @@
 # Product scope draft
 
-This document defines the v0.1 release goals. The [M1 preview](../README.md) covers manual checkpoints, diffs, and single-file undo.
+This document defines the v0.1 release goals. The [M2 preview](../README.md) adds controlled batch sessions, file observation, process sampling, and a local API to the checkpoint CLI. Compatibility with a specific AI CLI remains unverified.
 
 ## 1. Problem and audience
 

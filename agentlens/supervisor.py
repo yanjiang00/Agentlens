@@ -1,0 +1,260 @@
+"""Coordinate checkpoint creation, process supervision and service restarts."""
+
+import fcntl
+import logging
+import os
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+import psutil
+from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
+
+from . import processes
+from .activity import publish, record, session_rows, update
+from .storage import database, open_store, prepare_data
+from .workspace import Refused
+
+SCAN_INTERVAL = 5
+STOP_GRACE = 3
+POLL = 0.2
+OBSERVATION_ERRORS = (OSError, Refused, sqlite3.Error)
+LOG = logging.getLogger(__name__)
+
+
+class Hints(FileSystemEventHandler):
+    def __init__(self):
+        self.dirty = threading.Event()
+        self.lost = threading.Event()
+
+    def on_any_event(self, event):
+        # Our own scans generate open and close-without-write events.
+        if event.event_type in {"created", "modified", "moved", "deleted", "closed", "attrib"}:
+            self.dirty.set()
+
+    def on_events_lost(self, event):
+        self.lost.set()
+        self.dirty.set()
+
+
+def finish(db, number, state, code=None, detail=None):
+    update(db, number, state=state, exit_code=code)
+    db.execute("UPDATE sessions SET ended=CURRENT_TIMESTAMP WHERE id=?", (number,))
+    record(db, number, state, detail=detail)
+
+
+def warn(db, number, message):
+    update(db, number, protection="degraded", detail=message)
+    record(db, number, "degraded", detail=message)
+
+
+class Supervisor:
+    def __init__(self, data):
+        self.data = Path(data).expanduser().resolve()
+        self.lock = threading.RLock()
+        self.jobs = {}
+        self.closing = threading.Event()
+
+    def __enter__(self):
+        prepare_data(self.data)
+        self.guard = os.open(self.data / "service.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(self.guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with database(self.data, initialize=True):
+                pass
+            self.reconcile()
+            return self
+        except BaseException:
+            os.close(self.guard)
+            raise
+
+    def __exit__(self, *_):
+        self.closing.set()
+        with self.lock:
+            threads = [job.thread for job in self.jobs.values()]
+        for thread in threads:
+            thread.join()
+        os.close(self.guard)
+
+    def reconcile(self):
+        """Keep stale sessions locked while any original group members remain."""
+        with self.lock:
+            for row in session_rows(self.data, active=True, limit=-1):
+                number = row["id"]
+                if number in self.jobs:
+                    continue
+                try:
+                    alive = processes.members(row["pid"], row["birth"])
+                except (Refused, OSError, psutil.Error):
+                    alive = True
+                with database(self.data) as db:
+                    if row["state"] != "unknown":
+                        warn(db, number, "Observation interrupted. Check the workspace manually.")
+                    if alive:
+                        update(db, number, state="unknown")
+                    else:
+                        finish(db, number, "interrupted")
+
+    def start(self, workspace, argv):
+        self.reconcile()
+        with open_store(workspace, self.data, wait=True) as (root, store):
+            store.require_idle()
+            db = store.db
+            with self.lock:
+                if self.closing.is_set():
+                    raise Refused("Service is shutting down")
+                with db:
+                    number = db.execute(
+                        "INSERT INTO sessions(workspace,root,name) VALUES(?,?,?)",
+                        (store.workspace, str(store.root_path), Path(argv[0]).name),
+                    ).lastrowid
+                    record(db, number, "preparing")
+                job = Job(self, number, store)
+                self.jobs[number] = job
+                try:
+                    job.start(root, store, argv)
+                except Exception:
+                    job.cleanup()
+                    self.jobs.pop(number, None)
+                    with db:
+                        warn(db, number, "Could not prepare or launch the command")
+                        finish(db, number, "failed")
+                    raise
+            return number
+
+    def stop(self, number, force=False):
+        with self.lock:
+            job = self.jobs.get(number)
+            if job is None or job.process is None or job.birth is None:
+                raise Refused("No controlled process for this session")
+            if force and (not job.stop_at or time.monotonic() - job.stop_at < STOP_GRACE):
+                raise Refused(f"Request a graceful stop and wait {STOP_GRACE} seconds first")
+            pid = job.process.pid
+            targets = processes.members(pid, job.birth)
+            processes.send_stop(targets, pid, force)
+            job.stop_at = job.stop_at or time.monotonic()
+            with database(self.data) as db:
+                update(db, number, state="stopping")
+                record(db, number, "force_requested" if force else "stop_requested")
+
+
+class Job:
+    def __init__(self, owner, number, store):
+        self.owner = owner
+        self.data = owner.data
+        self.number = number
+        self.path = store.root_path
+        self.key = store.workspace
+        self.hints = Hints()
+        self.observer = Observer()
+        self.thread = threading.Thread(target=self.monitor, name=f"session-{number}")
+        self.process = self.birth = self.stop_at = None
+        self.last_warning = None
+
+    def start(self, root, store, argv):
+        self.observer.schedule(self.hints, self.path, recursive=True)
+        self.observer.start()
+        self.previous = store.capture(
+            root, publish=lambda db, cp: publish(db, self.number, None, cp, "baseline"),
+        )
+        self.process = processes.launch(root, argv)
+        self.birth = psutil.Process(self.process.pid).create_time()
+        with store.db as db:
+            update(db, self.number, state="running", pid=self.process.pid, birth=self.birth)
+            record(db, self.number, "running")
+        self.thread.start()
+        # A thread-start failure must leave the gate closed. If the waiting
+        # child has already exited, the monitor records its actual exit code.
+        try:
+            with self.process.stdin as gate:
+                gate.write(b"1")
+        except BrokenPipeError:
+            pass
+
+    def cleanup(self):
+        if self.observer.is_alive():
+            self.observer.stop()
+            self.observer.join()
+        if self.process and not self.thread.is_alive() and not self.process.stdin.closed:
+            self.process.stdin.close()
+            self.process.wait()
+
+    def degrade(self, message):
+        if self.last_warning != message:
+            with database(self.data) as db:
+                warn(db, self.number, message)
+            self.last_warning = message
+
+    def capture(self, final=False):
+        for attempt in range(3):
+            try:
+                with open_store(self.path, self.data, wait=True) as (root, store):
+                    if store.workspace != self.key:
+                        raise Refused("Workspace directory changed")
+                    stage = "final" if final else "observed"
+                    self.previous = store.capture(
+                        root, previous=None if final else self.previous,
+                        publish=lambda db, cp: publish(db, self.number, self.previous, cp, stage),
+                    )
+                return
+            except OBSERVATION_ERRORS as exc:
+                if attempt < 2:
+                    time.sleep(0.05)
+                else:
+                    self.degrade(f"Could not capture {self.path!s} ({exc})")
+
+    def monitor(self):
+        try:
+            self.observe()
+        except Exception:
+            LOG.exception("Observation interrupted for session %s", self.number)
+            with database(self.data) as db:
+                warn(db, self.number, "Monitor interrupted. Verify the process and workspace.")
+                update(db, self.number, state="unknown")
+        finally:
+            self.cleanup()
+            with self.owner.lock:
+                self.owner.jobs.pop(self.number, None)
+
+    def observe(self):
+        sampler = processes.Sampler()
+        deadline = time.monotonic() + SCAN_INTERVAL
+        leader = self.process.pid
+        orphaned = False
+        while not self.owner.closing.is_set():
+            code = self.process.poll()
+            group = processes.members(leader, self.birth)
+            if code is not None and not group:
+                break
+            if code is not None and not orphaned:
+                orphaned = True
+                self.degrade("Leader exited with surviving processes. Waiting for descendants.")
+            with database(self.data) as db:
+                update(db, self.number, exit_code=code, **sampler.sample(group, leader))
+            if self.hints.lost.is_set():
+                self.degrade("File events lost. Reconciling by scan.")
+                self.hints.lost.clear()
+                self.hints.dirty.set()
+            if not self.observer.is_alive() or not all(e.is_alive() for e in self.observer.emitters):
+                self.degrade("File observer stopped. Using periodic scans.")
+            if self.hints.dirty.is_set() or time.monotonic() >= deadline:
+                self.hints.dirty.clear()
+                self.capture()
+                deadline = time.monotonic() + SCAN_INTERVAL
+            self.owner.closing.wait(POLL)
+        else:
+            with database(self.data) as db:
+                warn(db, self.number, "Service stopped during observation")
+                update(db, self.number, state="unknown")
+            return
+
+        self.observer.stop()
+        self.observer.join()
+        if self.hints.lost.is_set():
+            self.degrade("File events lost before final scan")
+        self.capture(final=True)
+        with self.owner.lock, database(self.data) as db:
+            state = "exited" if code == 0 or self.stop_at else "failed"
+            finish(db, self.number, state, code)

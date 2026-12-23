@@ -1,6 +1,6 @@
 # Architecture draft
 
-This document describes the target architecture. The [M1 preview](../README.md) runs in the CLI process and locks its local store for each command. It uses SQLite for checkpoint manifests and recovery records, and a separate directory for file contents. The service, API, and live observation are planned. See [repository research](repository-research.md) for supporting references.
+The [M2 preview](../README.md) implements a local service for controlled sessions and live observation. Manual checkpoints, diffs, and recovery run in the CLI. Both paths use the same SQLite database, immutable file contents, and directory lock. This document also describes the planned dashboard and MCP integration. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 
@@ -32,7 +32,17 @@ flowchart TD
 | API / events | Paginated queries, controlled writes, post-commit notifications, and reconnection catch-up |
 | Agent adapters (later) | Per-CLI launch methods, inherited authentication, exit semantics, and optional structured events |
 
-The proposed stack is Python, FastAPI, SQLite, psutil, Watchdog, and React with TypeScript. Verify and pin versions during implementation. Use the official SDK for MCP integration.
+The service uses Python, FastAPI, SQLite, psutil, and Watchdog. [Service dependencies](../requirements.txt) are pinned. React with TypeScript and the official MCP SDK are planned.
+
+### M2 implementation
+
+One service holds a lock on `service.lock` per data directory. Each session has a monitor thread and a recursive Watchdog observer. Checkpoint writers acquire the same store lock used by manual CLI commands. A session reserves its resolved workspace in SQLite before capture and releases it after completion. The launcher waits on a pipe until the baseline, process identity, and monitor are ready. If the service dies before releasing the launcher, EOF cancels execution.
+
+The monitor samples members of the Linux OS session about every 200 ms. CPU is the aggregate over successive samples and may exceed 100% across cores. RSS sums resident bytes and can count shared pages more than once. Very short runs may end before a second CPU sample. Each session row retains the most recent sample.
+
+The observer coalesces changes into a scan request. The service scans the entire workspace on a request, after five seconds without a scan, and after the last known session member exits. It retries failed captures twice. Unchanged intermediate scans produce no checkpoint. A changed manifest and its events commit together. Renames appear as deletion and creation. A failed final scan leaves `final` unset. Full scans and the shared store lock favor small workspaces.
+
+On restart the service checks unresolved sessions without taking control of surviving processes. An unverified session stays locked as `unknown` until a check finds no survivors. Listing sessions or requesting a new launch triggers another check. Sessions that lost their monitor finish as `interrupted` and retain their committed checkpoints.
 
 ## 2. Sessions and processes
 
@@ -93,18 +103,22 @@ Local locks coordinate only AgentLens itself. Repeated checks and atomic replace
 
 After a restart, inspect unfinished recovery journals and actual file contents. Classify each item as applied, not applied, or conflicting, then let the user choose how to proceed. Never clean up references needed by an unfinished recovery.
 
-## 5. API draft
+## 5. Local API
+
+The M2 service listens on `127.0.0.1:8765` by default. Each startup creates a fresh bearer token in `service.token` in the private data directory. The CLI reads it automatically. HTTP and WebSocket clients must send `Authorization: Bearer <token>` and the matching loopback Host including the port. If supplied, Origin must match the service's HTTP origin. Anyone with the token can start commands with the service user's privileges.
+
+List queries accept `after` (exclusive numeric cursor, default 0) and `limit` (1–500, default 100). Resume from the last received ID. Event IDs increase across sessions. A WebSocket connection first replays committed events after the cursor, then polls SQLite for new events every 250 ms. Each message contains one JSON event.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `POST /api/sessions` | Capture a baseline, then launch a session |
-| `GET /api/sessions` | Query history and controlled-process states |
-| `POST /api/sessions/{id}/stop` | Terminate a controlled process after verifying identity |
-| `GET /api/workspaces/{id}/events?after=...` | Catch up using a persisted event cursor |
-| `GET /api/checkpoints/{id}/diff` | Compare selected versions with current state |
-| `POST /api/recovery-plans` | Generate a preview without writing to the workspace |
-| `POST /api/recovery-plans/{id}/execute` | Consume a confirmed, valid plan |
-| `WS /api/events` | Push committed events; use query endpoints to catch up after reconnecting |
+| `POST /api/sessions` | Submit JSON such as `{"workspace":"/absolute/project","argv":["python3","task.py"]}` and receive the session |
+| `GET /api/sessions` | List session history and sampled resources |
+| `GET /api/sessions/{id}` | Retrieve a session with its checkpoint IDs and protection status |
+| `POST /api/sessions/{id}/stop` | Request graceful termination. Supply `?force=true` only after a three-second grace period |
+| `GET /api/events?session_id=1&after=0` | Fetch events, optionally filtered by session |
+| `WS /api/events?session_id=1&after=0` | Stream the same events with an optional session filter and cursor |
+
+File events reference `before_id` and `after_id` checkpoints. Their paths are workspace-relative. Run `diff` or `undo` locally with those IDs. HTTP recovery endpoints are deferred to the dashboard milestone.
 
 Bind only to loopback in the first release. Validate Host and browser Origin, reject cross-site writes, and protect HTTP and WebSocket access with locally generated credentials. Generate credentials automatically; users do not need to purchase or supply a model API key. Serve static pages, queries, and control endpoints from the same origin. Do not enable CORS by default or support public deployment.
 
