@@ -2,6 +2,8 @@
 
 The [M2 service preview](../README.md) is available. M3 and later milestones are planned.
 
+The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains in M6.
+
 ## M0: Planning baseline
 
 Deliver the product scope, architecture, reference research, and this roadmap. Define evidence, backup coverage, recovery conflicts, and first release boundaries. Do not install reference projects or import their code.

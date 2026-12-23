@@ -2,7 +2,7 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M2 preview · Linux · Python 3.11+**
+**M2 preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
 
 Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm single-file undo from the terminal. The web dashboard and MCP integration are planned. AgentLens is a working title.
 
@@ -15,6 +15,20 @@ python3 -m agentlens demo
 ```
 
 The demo captures a baseline, runs a mock agent in a separate process, and shows three changes. It then previews the reverse diff for `main.py`. Type `yes` to restore just that file or press Enter to cancel. The temporary workspace and its history are removed on exit. The demo needs no network access, model key, or AI account.
+
+## Run with Docker Compose
+
+Use Docker Engine on Linux or Docker Desktop in Linux container mode on macOS and Windows. From the repository root, build and start a local service with a private workspace and persistent history.
+
+```sh
+docker compose up --build --detach --wait
+docker compose exec agentlens agentlens run -- python -I -c "open('hello.txt', 'w').write('Hello from AgentLens')"
+docker compose exec agentlens agentlens sessions
+```
+
+The first `agentlens` in each exec command selects the service. The second runs the CLI inside it. Use the returned session ID with `docker compose exec agentlens agentlens events 1`. Run `docker compose down` when your sessions have finished. The named volumes retain the workspace and history.
+
+The container supervises commands launched inside it. It cannot manage an agent already running on your host. See the [Docker guide](docs/docker.md) to mount a project, work with file permissions, or inspect a session and undo a change.
 
 ## Run a controlled session
 
@@ -107,6 +121,7 @@ Before the first release, we plan to validate non-interactive execution of one r
 | --- | --- |
 | [Product scope](docs/product-scope.md) | Target users, first release features, limitations, and acceptance scenarios |
 | [Architecture](docs/architecture.md) | Components, data flow, snapshots, and recovery constraints |
+| [Docker and CI/CD](docs/docker.md) | Container workflows, platform limits, tests, and versioned image publishing |
 | [Roadmap](docs/roadmap.md) | Milestones with acceptance criteria |
 | [Repository research](docs/repository-research.md) | Sources, useful design ideas, and their application to this project |
 

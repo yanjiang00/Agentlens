@@ -1,0 +1,25 @@
+services:
+  agentlens:
+    image: ${AGENTLENS_IMAGE:-agentlens:local}
+    build:
+      context: .
+      args:
+        AGENTLENS_UID: ${AGENTLENS_UID:-1000}
+        AGENTLENS_GID: ${AGENTLENS_GID:-1000}
+    init: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - history:/home/agentlens/.local/share/agentlens
+      - workspace:/workspace
+    healthcheck:
+      test: ["CMD-SHELL", "agentlens sessions --limit 1 >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  history:
+  workspace:
