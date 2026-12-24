@@ -1,6 +1,6 @@
 # Development roadmap
 
-The [M4 technical preview](validation.md) includes local verification and release checks. Publication remains pending. M5 and later milestones are planned.
+The [M5 technical preview](mcp.md) includes a read-only stdio server and builds on the [M4 release checks](validation.md). Publication remains pending. M6 is planned.
 
 The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains in M6.
 
@@ -41,7 +41,7 @@ Deliver session lists, basic CPU/memory views, activity timelines, diffs, and re
 
 Acceptance: users can complete the mock demonstration without manipulating the database. Persistent history remains available after browser refreshes and service restarts.
 
-## M4: Meet the v0.1 release gate (current preview)
+## M4: Meet the v0.1 release gate
 
 Select one CLI already installed and authenticated by the user, and validate its non-interactive mode. Do not require another model provider or newly purchased API access.
 
@@ -54,7 +54,7 @@ Select one CLI already installed and authenticated by the user, and validate its
 
 Acceptance: all product-scope acceptance scenarios pass; the mock workflow makes no model-service calls; evidence for one real CLI integration is reproducible. Remain a technical preview if any condition is missing.
 
-## M5: Add a read-only MCP server
+## M5: Add a read-only MCP server (current preview)
 
 Deliver tools for session queries, file changes, history, and recovery previews. Support local stdio first.
 

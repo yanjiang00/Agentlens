@@ -1,6 +1,6 @@
 # Architecture draft
 
-The [M4 preview](../README.md) implements controlled sessions, live observation, diffs and recovery. The CLI supports ordered multi-file recovery and export. The dashboard confirms one file at a time. Both share the same SQLite database, immutable file contents, and directory lock. This document also describes the planned MCP integration. See [repository research](repository-research.md) for supporting references.
+The [M5 preview](../README.md) implements controlled sessions, live observation, diffs and recovery. The CLI supports ordered multi-file recovery and export. The dashboard confirms one file at a time. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 
@@ -19,7 +19,9 @@ flowchart TD
     CORE --> STORE[Content store outside workspaces]
     DB --> PUSH[Publish events after commit]
     PUSH -->|WebSocket| WEB
-    MCP[Future read-only MCP server] -.-> CORE
+    CLIENT[Local MCP client] -->|stdio| MCP[Read-only MCP server]
+    MCP -->|Read sessions and checkpoints| DB
+    MCP -->|Verify saved file versions| STORE
 ```
 
 | Component | Responsibility |
@@ -30,9 +32,10 @@ flowchart TD
 | Recovery service | Build plans, detect conflicts, save pre-recovery versions, execute, and verify |
 | Storage | SQLite transactions, immutable content files, recovery journals, and startup reconciliation |
 | API / events | Paginated queries, controlled writes, post-commit notifications, and reconnection catch-up |
+| MCP server | Scoped read-only queries and advisory rollback previews over stdio |
 | Agent adapters (later) | Per-CLI launch methods, inherited authentication, exit semantics, and optional structured events |
 
-The service uses Python, FastAPI, SQLite, psutil, and Watchdog. [Service dependencies](../requirements.txt) are pinned. Vite builds the React and TypeScript dashboard into `agentlens/static`. The service and CLI also work without that build. The official MCP SDK is planned.
+The service uses Python, FastAPI, SQLite, psutil, and Watchdog. [Service dependencies](../requirements.txt) include the official Python MCP SDK. Vite builds the React and TypeScript dashboard into `agentlens/static`. The service and CLI also work without that build.
 
 ### Session supervision
 
@@ -138,7 +141,7 @@ Credentials protect against unauthorized access without claiming resistance to m
 
 ## 6. MCP integration
 
-Start with a read-only MCP server sharing the same application services. Expose `list_agents`, `get_session_history`, `get_file_changes`, and `preview_rollback`. The initial tools cannot launch or terminate processes or execute recovery. Keep recovery confirmation in the local user interface.
+The [stdio server](mcp.md) exposes four read-only tools. At launch it pins a workspace directory descriptor. Each call checks that the original directory still occupies that path, opens the existing private database with SQLite `mode=ro` and reads one transaction. Session queries match the canonical path, device and inode. Event queries validate session membership. Previews reuse the CLI's live-file check but never issue a recovery plan, journal a write or open a service connection.
 
 Begin with local stdio and consider Streamable HTTP later. These are MCP transports; Dashboard WebSocket notifications use a separate channel. [Official MCP architecture](https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture)
 

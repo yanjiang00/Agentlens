@@ -78,6 +78,9 @@ def parser():
     cli.add_argument("--port", type=int, default=8765, help="local service port (default 8765)")
     commands = cli.add_subparsers(dest="command", required=True)
     commands.add_parser("serve", help="run the local session service")
+    mcp = commands.add_parser("mcp", help="run a read-only MCP server for this workspace on stdio")
+    mcp.add_argument("--include-diffs", action="store_true",
+                     help="allow file contents in reverse diffs sent to the MCP client")
     commands.add_parser("dashboard", help="print a single-use link for this browser session")
     run = commands.add_parser("run", help="launch a batch command through the service")
     run.add_argument("argv", nargs=argparse.REMAINDER, help="-- PROGRAM [ARG ...]")
@@ -145,6 +148,13 @@ def request(args):
 
 def main():
     args = parser().parse_args()
+    if args.command == "mcp":
+        try:
+            from .mcp_server import serve_stdio
+        except ModuleNotFoundError as exc:
+            raise Refused("Install the MCP dependencies from requirements.txt") from exc
+        serve_stdio(args.workspace, args.data_dir, args.include_diffs)
+        return
     if args.command == "serve":
         try:
             from .api import serve

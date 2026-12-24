@@ -68,8 +68,9 @@ def prepare_undo(root, store, before_id, after_id, path):
     return _prepare(root, store, before_id, after_id, [path])[0]
 
 
-def _preview(root, store, before, after, path):
-    before_id, after_id = before.id, after.id
+def inspect_undo(root, before, after, path, exclusions):
+    """Compare the live file with the recorded change without issuing a recovery plan."""
+    _check_path(path, exclusions)
     target = before.version(path)
     expected = after.version(path)
     if target == expected:
@@ -78,11 +79,15 @@ def _preview(root, store, before, after, path):
     with parent(root, path) as (directory, name):
         current, _, original_stamp = read_file(directory, name)
     if current != expected:
-        raise Refused(f"Conflict at {path!r}. Current file differs from checkpoint {after_id}")
+        raise Refused(f"Conflict at {path!r}. Current file differs from checkpoint {after.id}")
+    return target, expected, original_stamp
 
+
+def _preview(root, store, before, after, path, exclusions):
+    _, _, original_stamp = inspect_undo(root, before, after, path, exclusions)
     preview = changes(store, after, before, path)
     deadline = time.monotonic() + PREVIEW_SECONDS
-    return Plan(store.workspace, before_id, after_id, path, original_stamp, deadline, preview)
+    return Plan(store.workspace, before.id, after.id, path, original_stamp, deadline, preview)
 
 
 def _check_file(directory, name, plan, expected):
@@ -143,8 +148,7 @@ def _prepare(root, store, before_id, after_id, paths):
     total = 0
     exclusions = store.exclusions()
     for path in paths:
-        _check_path(path, exclusions)
-        plan = _preview(root, store, before, after, path)
+        plan = _preview(root, store, before, after, path, exclusions)
         total += len(plan.preview.encode())
         if total > 2 * 1024**2:
             raise Refused("Combined preview exceeds 2 MiB. Select fewer files")

@@ -87,7 +87,7 @@ docker compose build
 python3 tests/docker_smoke.py --dashboard
 ```
 
-The test checks the dashboard HTML, bundled assets, project license, frontend notices and installed wheel licenses. Omit `--dashboard` to skip publishing the port when it is already in use. The Python 3.13 CI job also runs the dashboard smoke test in Chromium. All CI sessions use disposable fixtures. See the [validation record](validation.md) for the separate opt-in real CLI check.
+The test checks the dashboard HTML, bundled assets, project license, frontend notices and installed wheel licenses. It also checks [MCP queries](mcp.md) after recreating the container. Omit `--dashboard` to skip publishing the port when it is already in use. The Python 3.13 CI job also runs the official Inspector CLI and the dashboard smoke test in Chromium. All CI sessions use disposable fixtures. See the [validation record](validation.md) for the separate opt-in real CLI check.
 
 Only pushing a tag matching `vMAJOR.MINOR.PATCH`, for example `v0.1.0`, enables publication. After all checks pass, the publish job loads the two tested image archives and uses the workflow's [GitHub token](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images) to push them to GHCR. It combines them into a [multi-platform image](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/) under the version tag. The registry name follows the lowercase repository path. The workflow leaves `latest` untouched. Repository settings must allow package writes, and package visibility determines who can pull.
 

@@ -1,6 +1,6 @@
 # Product scope draft
 
-This document defines the v0.1 release goals. The [M4 preview](../README.md) includes export, selected-file CLI recovery, a local dashboard and a [bounded non-interactive CLI validation](validation.md).
+This document defines the v0.1 release goals. The [M5 preview](../README.md) includes export, selected-file CLI recovery, a local dashboard, a [bounded non-interactive CLI validation](validation.md) and [read-only MCP tools](mcp.md).
 
 ## 1. Problem and audience
 

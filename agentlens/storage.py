@@ -114,16 +114,44 @@ class History:
         return Checkpoint(number, files, json.loads(row[1]))
 
 
-class Store(History):
+class WorkspaceHistory(History):
+    """Read snapshots and compare them with one open workspace."""
+
     def __init__(self, db, blobs, root_path, root):
         self.root_path = root_path
         info = os.fstat(root)
         super().__init__(db, blobs, json.dumps([str(root_path), info.st_dev, info.st_ino]))
-        self.used = sum(p.lstat().st_size for p in blobs.iterdir())
 
     def check_root(self, root):
         if not os.path.samestat(self.root_path.lstat(), os.fstat(root)):
             raise Refused("Workspace directory changed")
+
+    def require_idle(self):
+        for path, key in self.db.execute("SELECT root, workspace FROM sessions WHERE ended IS NULL"):
+            other = Path(path)
+            if (self.root_path.is_relative_to(other) or other.is_relative_to(self.root_path)
+                    or json.loads(key)[1:] == json.loads(self.workspace)[1:]):
+                raise Refused(f"Workspace overlaps an active or unverified session at {path!r}")
+
+    def exclusions(self):
+        directory = os.open(self.blobs.parent, DIR_FLAGS)
+        try:
+            _, raw, _ = read_file(directory, "exclude.txt")
+        finally:
+            os.close(directory)
+        try:
+            patterns = (raw or b"").decode("utf-8").splitlines()
+        except UnicodeDecodeError as exc:
+            raise Refused("Expected UTF-8 in exclude.txt") from exc
+        if any("/" in pattern or "\0" in pattern for pattern in patterns):
+            raise Refused("Use filename patterns without directory separators in exclude.txt")
+        return [pattern for pattern in patterns if pattern]
+
+
+class Store(WorkspaceHistory):
+    def __init__(self, db, blobs, root_path, root):
+        super().__init__(db, blobs, root_path, root)
+        self.used = sum(p.lstat().st_size for p in blobs.iterdir())
 
     def save(self, version, data):
         path = self.blobs / version.digest
@@ -147,27 +175,6 @@ class Store(History):
             self.used += version.size
         finally:
             Path(tmp).unlink(missing_ok=True)
-
-    def require_idle(self):
-        for path, key in self.db.execute("SELECT root, workspace FROM sessions WHERE ended IS NULL"):
-            other = Path(path)
-            if (self.root_path.is_relative_to(other) or other.is_relative_to(self.root_path)
-                    or json.loads(key)[1:] == json.loads(self.workspace)[1:]):
-                raise Refused(f"Workspace overlaps an active or unverified session at {path!r}")
-
-    def exclusions(self):
-        directory = os.open(self.blobs.parent, DIR_FLAGS)
-        try:
-            _, raw, _ = read_file(directory, "exclude.txt")
-        finally:
-            os.close(directory)
-        try:
-            patterns = (raw or b"").decode("utf-8").splitlines()
-        except UnicodeDecodeError as exc:
-            raise Refused("Expected UTF-8 in exclude.txt") from exc
-        if any("/" in pattern or "\0" in pattern for pattern in patterns):
-            raise Refused("Use filename patterns without directory separators in exclude.txt")
-        return [pattern for pattern in patterns if pattern]
 
     def capture(self, root, *, previous=None, publish=None):
         files, skipped = scan(root, self.save, self.exclusions())
@@ -222,9 +229,10 @@ class Store(History):
         )
 
 
-def prepare_data(data):
+def prepare_data(data, *, create=True):
     for directory in (data, data / "blobs"):
-        directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+        if create:
+            directory.mkdir(parents=True, mode=0o700, exist_ok=True)
         meta = directory.lstat()
         if directory.is_symlink() or meta.st_uid != os.getuid() or meta.st_mode & 0o077:
             raise Refused(f"Use a private data directory (mode 0700) at {directory}")
@@ -240,14 +248,19 @@ def database(data, *, initialize=False):
             yield db
 
 
-@contextmanager
-def open_store(workspace, data_dir, *, wait=False):
+def store_paths(workspace, data_dir):
     root_path = Path(workspace).resolve(strict=True)
     data = Path(data_dir).expanduser().resolve()
     if root_path in (Path("/"), Path.home().resolve()):
         raise Refused("Select a project directory below the filesystem root or home")
     if data.is_relative_to(root_path) or root_path.is_relative_to(data):
         raise Refused("The data directory and workspace must be separate")
+    return root_path, data
+
+
+@contextmanager
+def open_store(workspace, data_dir, *, wait=False):
+    root_path, data = store_paths(workspace, data_dir)
     root = os.open(root_path, DIR_FLAGS)
     try:
         prepare_data(data)

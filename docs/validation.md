@@ -1,4 +1,12 @@
-# M4 validation record
+# Validation record
+
+## M5 read-only MCP checks
+
+On 2026-12-24 the local Linux suite passed 42 tests on each of Python 3.11, 3.12, 3.13 and 3.14. Six [MCP tests](../tests/test_mcp.py) cover stdio discovery, scoped queries, pagination, preview privacy, invalid inputs, stale workspaces and storage write protection. The official Python client and server used SDK 2.4.1.
+
+The [Inspector check](mcp.md#verify-without-a-model) passed with Inspector CLI 2.20.0 and Node 22.23.4. It discovered exactly four tools, called all four, rejected a non-file event and rejected a missing session. A separate call with the documented client configuration and explicit diff sharing returned the reverse diff for a synthetic file. No model or real agent credentials were involved. The Chromium recovery test and the Linux AMD64 Docker test also passed, including querying session history over stdio after container recreation.
+
+## M4 scope
 
 AgentLens remains a technical preview. These results cover one authenticated CLI check and one offline Gemini CLI replay on synthetic files. They establish compatibility with the specific invocations below. A version tag and distribution review are separate steps.
 
@@ -92,9 +100,11 @@ The Linux AMD64 build installed Python wheels from `files.pythonhosted.org`. The
 
 | License recorded in the checked packages | Python distributions |
 | --- | --- |
-| MIT | fastapi, annotated-doc, annotated-types, anyio, h11, pydantic, pydantic_core, typing-inspection |
-| BSD-3-Clause | click, idna, psutil, starlette, uvicorn, websockets |
-| Apache-2.0 | opentelemetry-api, watchdog |
+| MIT | fastapi, annotated-doc, annotated-types, anyio, attrs, h11, jsonschema, jsonschema-specifications, mcp, mcp-types, pydantic, pydantic_core, PyJWT, referencing, rpds-py, truststore, typing-inspection |
+| MIT-0 | cffi |
+| BSD-3-Clause | click, httpcore2, httpx2, idna, psutil, pycparser, sse-starlette, starlette, uvicorn, websockets |
+| Apache-2.0 | opentelemetry-api, python-multipart, watchdog |
+| Apache-2.0 OR BSD-3-Clause | cryptography |
 | PSF-2.0 | typing_extensions |
 
 Before publishing, review the reports and accompanying notices from both final images, including the base distribution and any changes to transitive packages. Preserve upstream attribution and license files. No third-party agent binary, login or copied reference project is included in the image.

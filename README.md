@@ -2,9 +2,9 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M4 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
+**M5 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
 
-Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm single-file undo in the local dashboard or terminal. No model key or AI account is required. MCP integration is planned.
+Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm undo in the local dashboard or terminal. A [read-only MCP server](docs/mcp.md) lets a local client inspect one workspace. No model key or AI account is required.
 
 ![AgentLens showing four observed file changes and six checkpoints in a mock session](docs/dashboard.png)
 
@@ -97,6 +97,16 @@ python3 -m agentlens --workspace "$project" undo 1 3 note.txt
 
 The service binds to loopback on port 8765. Use `--port` before the subcommand in both terminals to change it. See the [API and event feed](docs/architecture.md#5-local-api) for access and pagination.
 
+## Connect an MCP client
+
+After recording a controlled session, configure your client to run the following command from the AgentLens repository. Replace the project path with the workspace used for that session.
+
+```sh
+.venv/bin/python -m agentlens --workspace /absolute/path/to/project mcp
+```
+
+The client communicates over stdio. It can call `list_agents`, `get_session_history`, `get_file_changes` and `preview_rollback`. File contents are hidden by default. Launch, stop and recovery execution stay outside MCP. See the [MCP guide](docs/mcp.md) for client configuration, Docker and Inspector checks.
+
 ## Capture checkpoints manually
 
 Choose a small local project and pause other writers before each snapshot and throughout recovery. Run the first command before starting your agent. Run the remaining commands after it exits. Replace the sample path, checkpoint IDs, and filename with your own.
@@ -179,6 +189,7 @@ The [M4 validation record](docs/validation.md) covers an authenticated non-inter
 | --- | --- |
 | [Product scope](docs/product-scope.md) | Target users, first release features, limitations, and acceptance scenarios |
 | [Architecture](docs/architecture.md) | Components, data flow, snapshots, and recovery constraints |
+| [Read-only MCP](docs/mcp.md) | Workspace selection, tool arguments, preview privacy and Inspector tests |
 | [Validation](docs/validation.md) | Live CLI fixture, mock acceptance checks, timing and dependency notices |
 | [Docker and CI/CD](docs/docker.md) | Container workflows, platform limits, tests, and versioned image publishing |
 | [Roadmap](docs/roadmap.md) | Milestones with acceptance criteria |

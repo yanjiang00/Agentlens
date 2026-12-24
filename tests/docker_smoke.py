@@ -77,6 +77,20 @@ for item in packages:
         assert "+edited" in cli("diff", *pair)
         start()
         assert json.loads(cli("sessions")) == [session]
+        execute("python", "-I", "-c", """
+import asyncio
+from mcp import Client, StdioServerParameters
+
+async def check():
+    params = StdioServerParameters(command="agentlens", args=["mcp"])
+    async with Client(params) as client:
+        agents = await client.call_tool("list_agents", {})
+        session, = agents.structured_content["items"]
+        changes = await client.call_tool("get_file_changes", {"session_id": session["id"]})
+        assert any(row["path"] == "note.txt" for row in changes.structured_content["items"])
+
+asyncio.run(check())
+""")
         assert "Verified recovery" in cli("undo", *pair, answer="yes\n")
         assert execute("cat", "note.txt") == "original"
         print("Container session, persisted checkpoints and undo passed")
