@@ -9,6 +9,7 @@ agentlens/**
 web/**
 !web/package*.json
 !web/index.html
+!web/notices.mjs
 !web/tsconfig.json
 !web/src/
 !web/src/*.tsx

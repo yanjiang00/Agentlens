@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agentlens import storage, workspace
-from agentlens.recovery import changes, reconcile, undo
+from agentlens.recovery import changes, export_file, reconcile, undo, undo_many
 from agentlens.storage import open_store
 from agentlens.workspace import Refused
 
@@ -167,12 +167,104 @@ class CheckpointTests(unittest.TestCase):
         self.file.write_text("end\n")
         cli("snapshot")
         self.assertIn("-start\n+end\n", cli("diff", "1", "2"))
+        copy = self.project.parent / "export.txt"
+        cli("export", "1", "main.py", copy)
+        self.assertEqual(copy.read_bytes(), b"start\n")
         args = ("undo", "1", "2", "main.py")
         self.assertIn("Cancelled", cli(*args, answer="no\n"))
         self.assertEqual(self.file.read_text(), "end\n")
         self.assertIn("-end\n+start\n", cli(*args, answer="yes\n"))
         self.assertEqual(self.file.read_text(), "start\n")
         self.assertIn("verified", cli("history"))
+
+    def test_export_after_conflict_is_private_and_never_clobbers(self):
+        destination = self.project.parent / "saved"
+        with self.opened() as (root, store):
+            first, second = self.capture_pair(root, store)
+            self.file.write_bytes(b"manual")
+            with self.assertRaisesRegex(Refused, "Conflict"):
+                undo(root, store, first, second, "main.py", self.fail)
+            export_file(store, first, "main.py", destination)
+            self.assertEqual(destination.read_bytes(), b"old\n")
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+            link = self.project.parent / "link"
+            link.symlink_to(self.file)
+            for path in (destination, link, self.data / "copy", self.project / "copy"):
+                with self.subTest(path=path), self.assertRaises(Refused):
+                    export_file(store, second, "main.py", path)
+            self.assertEqual(self.file.read_bytes(), b"manual")
+            self.assertEqual(destination.read_bytes(), b"old\n")
+            with self.assertRaisesRegex(Refused, "absent"):
+                export_file(store, first, "missing", self.project.parent / "none")
+
+    def test_local_exclusions_keep_defaults_and_protect_old_paths(self):
+        with self.opened() as (root, store):
+            pair = self.capture_pair(root, store)
+            (self.project / ".env").touch()
+            (self.project / "private").mkdir()
+            (self.project / "private" / "note").write_text("sensitive")
+            rules = self.data / "exclude.txt"
+            rules.write_text("*.py\nprivate\n")
+            checkpoint = store.capture(root)
+            self.assertEqual(checkpoint.files, {})
+            self.assertEqual(set(checkpoint.skipped), {"main.py", "private", ".env"})
+            with self.assertRaisesRegex(Refused, "local rule"):
+                undo(root, store, *pair, "main.py", yes)
+            self.assertEqual(self.file.read_bytes(), b"new\n")
+            rules.write_text("bad/path")
+            with self.assertRaisesRegex(Refused, "filename patterns"):
+                store.capture(root)
+
+    def test_batch_preflight_refuses_late_change_before_first_write(self):
+        other = self.project / "other"
+        with self.opened() as (root, store):
+            first = store.capture(root)
+            self.file.write_text("new")
+            other.write_text("new")
+            second = store.capture(root)
+            paths = ["main.py", "other"]
+
+            def edit(preview):
+                self.assertEqual(preview.count("DELETE "), 2)
+                other.write_text("manual")
+                return True
+
+            with self.assertRaisesRegex(Refused, "after preview"):
+                undo_many(root, store, first.id, second.id, paths, edit)
+            self.assertEqual(self.file.read_text(), "new")
+            self.assertEqual(other.read_text(), "manual")
+            self.assertEqual(list(store.recoveries()), [])
+
+    def test_batch_failure_keeps_verified_interrupted_and_unattempted_items(self):
+        paths = ["a", "b", "c"]
+        with self.opened() as (root, store):
+            first = store.capture(root)
+            for name in paths:
+                (self.project / name).write_text(name)
+            second = store.capture(root)
+            with self.assertRaisesRegex(Refused, "distinct"):
+                undo_many(root, store, first.id, second.id, ["a", "a"], self.fail)
+            self.assertFalse(undo_many(root, store, first.id, second.id, paths, lambda _: False))
+            self.assertEqual(list(store.recoveries()), [])
+            original = workspace.replace
+
+            def fail_second(directory, name, *args):
+                if name == "b":
+                    raise OSError("injected write failure")
+                original(directory, name, *args)
+
+            with patch.object(workspace, "replace", fail_second), self.assertRaises(OSError):
+                undo_many(root, store, first.id, second.id, paths, yes)
+        with self.opened() as (root, store):
+            self.assertIn("prior state present", next(reconcile(root, store)))
+            self.assertEqual([(r[1], r[-1]) for r in store.recoveries()], [
+                ("a", "verified"), ("b", "interrupted - prior state present"), ("c", "unattempted"),
+            ])
+            self.assertFalse((self.project / "a").exists())
+            for name in paths:
+                self.assertEqual(store.load(second.files[name]), name.encode())
+            self.assertTrue(undo_many(root, store, first.id, second.id, ["b", "c"], yes))
+            self.assertFalse(list(self.project.iterdir()))
 
     def test_storage_separation_and_workspace_identity(self):
         with self.assertRaises(Refused), open_store(self.project, self.project / "backups"):

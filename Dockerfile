@@ -4,6 +4,7 @@ WORKDIR /build/web
 COPY web/package*.json ./
 RUN npm ci --no-audit --no-fund --ignore-scripts
 COPY web/ ./
+COPY LICENSE ../LICENSE
 RUN npm run build
 
 FROM python:3.13-slim-bookworm
@@ -14,7 +15,7 @@ LABEL org.opencontainers.image.title="AgentLens" \
 
 WORKDIR /opt/agentlens
 COPY requirements.txt LICENSE ./
-RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
+RUN python -m pip install --no-cache-dir --only-binary=:all: --report dependencies.json -r requirements.txt \
     && python -m pip check
 
 ARG AGENTLENS_UID=1000
@@ -29,7 +30,6 @@ RUN test "$AGENTLENS_UID" -gt 0 && test "$AGENTLENS_GID" -gt 0 \
 
 COPY agentlens/ agentlens/
 COPY --from=dashboard /build/agentlens/static agentlens/static/
-COPY --from=dashboard /build/web/node_modules/@fontsource-variable/inter/LICENSE INTER-LICENSE
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER agentlens
 WORKDIR /workspace

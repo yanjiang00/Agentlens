@@ -33,8 +33,8 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def excluded(name):
-    return any(fnmatch.fnmatchcase(name, pattern) for pattern in EXCLUSIONS)
+def excluded(name, patterns=EXCLUSIONS):
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
 
 
 def validate(path):
@@ -85,7 +85,7 @@ def read_file(directory, name):
     return Version(digest(data), len(data), info.st_mode & 0o777), data, stamp(info)
 
 
-def scan(root, save):
+def scan(root, save, extra_exclusions=()):
     versions, skipped = {}, {}
 
     def visit(directory, prefix):
@@ -94,6 +94,9 @@ def scan(root, save):
             path = prefix + name
             if excluded(name):
                 skipped[path] = "excluded by name"
+                continue
+            if excluded(name, extra_exclusions):
+                skipped[path] = "excluded by local rule"
                 continue
             info = os.stat(name, dir_fd=directory, follow_symlinks=False)
             if stat.S_ISDIR(info.st_mode):

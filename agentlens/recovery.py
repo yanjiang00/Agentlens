@@ -1,8 +1,9 @@
-"""Inspect changes and undo one file after local confirmation."""
+"""Inspect changes and undo selected files after local confirmation."""
 
 import difflib
+import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import workspace
 from .workspace import Refused, parent, read_file, validate
@@ -58,13 +59,17 @@ class Plan:
     preview: str
 
 
+def _check_path(path, exclusions):
+    if any(workspace.excluded(part, exclusions) for part in validate(path)):
+        raise Refused(f"Currently excluded by local rule: {path!r}")
+
+
 def prepare_undo(root, store, before_id, after_id, path):
-    store.require_idle()
-    validate(path)
-    if before_id >= after_id:
-        raise Refused("Expected an earlier checkpoint followed by a later one")
-    before = store.checkpoint(before_id)
-    after = store.checkpoint(after_id)
+    return _prepare(root, store, before_id, after_id, [path])[0]
+
+
+def _preview(root, store, before, after, path):
+    before_id, after_id = before.id, after.id
     target = before.version(path)
     expected = after.version(path)
     if target == expected:
@@ -80,37 +85,108 @@ def prepare_undo(root, store, before_id, after_id, path):
     return Plan(store.workspace, before_id, after_id, path, original_stamp, deadline, preview)
 
 
-def apply_undo(root, store, plan):
-    if time.monotonic() >= plan.deadline:
-        raise Refused("Preview expired. Review the change again")
+def _check_file(directory, name, plan, expected):
+    current, data, stamp = read_file(directory, name)
+    if current != expected or stamp != plan.original_stamp:
+        raise Refused(f"File changed after preview at {plan.path!r}. Review the change again")
+    return data
 
-    if store.workspace != plan.workspace:
+
+def _apply(root, store, plans):
+    first = plans[0]
+    if time.monotonic() >= first.deadline:
+        raise Refused("Preview expired. Review the change again")
+    if store.workspace != first.workspace:
         raise Refused("Workspace directory changed")
     store.require_idle()
     store.check_root(root)
-    path = plan.path
-    target = store.checkpoint(plan.before_id).version(path)
-    expected = store.checkpoint(plan.after_id).version(path)
-    with parent(root, path) as (directory, name):
-        current, data, stamp = read_file(directory, name)
-        if current != expected or stamp != plan.original_stamp:
-            raise Refused("File changed after preview. Review the change again")
-        # Save or verify the exact bytes that are about to be replaced.
-        if current is not None:
-            store.save(current, data)
-        restored = store.load(target)
-        number = store.begin_recovery(path, plan.after_id, plan.before_id)
-        workspace.replace(directory, name, stamp, target, restored)
-        if read_file(directory, name)[0] != target:
-            raise Refused("Recovery could not be verified")
-        store.finish(number, "verified")
+    before = store.checkpoint(first.before_id)
+    after = store.checkpoint(first.after_id)
+
+    # Check every selected file and verify both sets of blobs before the first write.
+    exclusions = store.exclusions()
+    for plan in plans:
+        _check_path(plan.path, exclusions)
+        expected = after.version(plan.path)
+        with parent(root, plan.path) as (directory, name):
+            data = _check_file(directory, name, plan, expected)
+        if expected is not None:
+            store.save(expected, data)
+        store.load(before.version(plan.path))
+
+    numbers = store.reserve_recoveries([plan.path for plan in plans], after.id, before.id)
+    for plan, number in zip(plans, numbers, strict=True):
+        store.begin_recovery(number)
+        store.check_root(root)
+        target = before.version(plan.path)
+        with parent(root, plan.path) as (directory, name):
+            _check_file(directory, name, plan, after.version(plan.path))
+            workspace.replace(directory, name, plan.original_stamp, target, store.load(target))
+            if read_file(directory, name)[0] != target:
+                raise Refused(f"Recovery could not be verified at {plan.path!r}")
+            store.finish(number, "verified")
     return True
+
+
+def apply_undo(root, store, plan):
+    return _apply(root, store, [plan])
+
+
+def _prepare(root, store, before_id, after_id, paths):
+    if not paths or len(paths) != len(set(paths)):
+        raise Refused("Select one or more distinct paths")
+    store.require_idle()
+    if before_id >= after_id:
+        raise Refused("Expected an earlier checkpoint followed by a later one")
+    before, after = store.checkpoint(before_id), store.checkpoint(after_id)
+    plans = []
+    total = 0
+    exclusions = store.exclusions()
+    for path in paths:
+        _check_path(path, exclusions)
+        plan = _preview(root, store, before, after, path)
+        total += len(plan.preview.encode())
+        if total > 2 * 1024**2:
+            raise Refused("Combined preview exceeds 2 MiB. Select fewer files")
+        plans.append(plan)
+    return plans
+
+
+def undo_many(root, store, before_id, after_id, paths, confirm):
+    """Review one selection, then stop on the first failure without replaying later items."""
+    plans = _prepare(root, store, before_id, after_id, paths)
+    preview = "".join(plan.preview for plan in plans)
+    if not confirm(preview):
+        return False
+    return _apply(root, store, plans)
 
 
 def undo(root, store, before_id, after_id, path, confirm):
     """Offer one expiring preview. No plan survives this interaction."""
-    plan = prepare_undo(root, store, before_id, after_id, path)
-    return bool(confirm(plan.preview)) and apply_undo(root, store, plan)
+    return undo_many(root, store, before_id, after_id, [path], confirm)
+
+
+def export_file(store, checkpoint_id, path, destination):
+    """Write a private copy without replacing any existing path."""
+    validate(path)
+    version = store.checkpoint(checkpoint_id).version(path)
+    if version is None:
+        raise Refused(f"File absent at checkpoint {checkpoint_id}")
+    directory = destination.parent.resolve(strict=True)
+    if directory.is_relative_to(store.root_path) or directory.is_relative_to(store.blobs.parent):
+        raise Refused("Export outside the workspace and history directory")
+    fd = os.open(directory, workspace.DIR_FLAGS)
+    try:
+        try:
+            os.stat(destination.name, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise Refused("Export destination already exists")
+        workspace.replace(fd, destination.name, None, replace(version, mode=0o600),
+                          store.load(version))
+    finally:
+        os.close(fd)
 
 
 def reconcile(root, store):

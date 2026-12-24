@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from fastapi import HTTPException, Query
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StrictBool
 
@@ -142,6 +142,17 @@ def add_dashboard(app, supervisor, browser_token):
             history = History(db, data / "blobs", workspace)
             return {"diff": changes(history, history.checkpoint(first),
                                     history.checkpoint(second), path)}
+
+    @app.get("/api/events/{number}/original")
+    def original(number: int):
+        with database(data) as db:
+            _, _, workspace, path, first, _ = file_event(db, number)
+            history = History(db, data / "blobs", workspace)
+            version = history.checkpoint(first).version(path)
+            if version is None:
+                raise HTTPException(404, "No prior version for a new file")
+            return Response(history.load(version), media_type="application/octet-stream",
+                            headers={"Content-Disposition": "attachment"})
 
     @app.post("/api/recovery-plans")
     def preview(body: Preview):

@@ -6,6 +6,7 @@ import subprocess
 import time
 import urllib.request
 import uuid
+from pathlib import Path
 
 
 def main():
@@ -35,6 +36,24 @@ def main():
     try:
         start()
         assert execute("id", "-u").strip() != "0"
+        assert execute("cat", "/opt/agentlens/LICENSE") == Path("LICENSE").read_text()
+        notices = execute("cat", "/opt/agentlens/agentlens/static/assets/licenses.txt")
+        for package in ("react ", "react-dom ", "scheduler ", "lucide-react ",
+                        "@fontsource-variable/inter ", "vite "):
+            assert "\n" + package in notices, package
+        execute("python", "-I", "-c", """
+import json
+from importlib.metadata import distribution
+from pathlib import Path
+packages = json.loads(Path('/opt/agentlens/dependencies.json').read_text())['install']
+assert packages
+for item in packages:
+    dist = distribution(item['metadata']['name'])
+    assert dist.version == item['metadata']['version']
+    assert item['download_info']['archive_info']['hashes']['sha256']
+    assert any(p.name.upper().startswith(('LICENSE', 'COPYING')) and p.locate().is_file()
+               for p in dist.files), dist.name
+""")
         if args.dashboard:
             with urllib.request.urlopen("http://127.0.0.1:8765/", timeout=5) as response:
                 assert b"AgentLens" in response.read()

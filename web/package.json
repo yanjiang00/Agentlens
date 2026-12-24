@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build --outDir ../agentlens/static --emptyOutDir"
+    "build": "tsc --noEmit && vite build --outDir ../agentlens/static --emptyOutDir && node notices.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.0",

@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .recovery import changes, reconcile, undo
+from .recovery import changes, export_file, reconcile, undo, undo_many
 from .storage import OutsideCoverage, open_store
 from .workspace import Refused, validate
 
@@ -94,12 +94,16 @@ def parser():
     commands.add_parser("snapshot", help="capture the workspace")
     commands.add_parser("history", help="list checkpoints and recovery results")
     diff = commands.add_parser("diff", help="compare two checkpoints")
-    restore = commands.add_parser("undo", help="preview and confirm undo for one file")
+    restore = commands.add_parser("undo", help="preview and confirm undo for selected files")
     for command in (diff, restore):
         command.add_argument("before", type=int)
         command.add_argument("after", type=int)
     diff.add_argument("path", nargs="?", help="workspace-relative file")
-    restore.add_argument("path", help="workspace-relative file")
+    restore.add_argument("paths", nargs="+", help="workspace-relative files in recovery order")
+    export = commands.add_parser("export", help="copy a historical file outside the workspace")
+    export.add_argument("checkpoint", type=int)
+    export.add_argument("path", help="workspace-relative file")
+    export.add_argument("destination", type=Path, help="new file outside the workspace and store")
     return cli
 
 
@@ -170,10 +174,17 @@ def main():
         elif args.command == "diff":
             show_diff(store, store.checkpoint(args.before),
                       store.checkpoint(args.after), args.path)
+        elif args.command == "export":
+            export_file(store, args.checkpoint, args.path, args.destination)
+            print(f"Exported {args.path!r} to {str(args.destination)!r}")
         elif args.command == "undo":
             print(f"Workspace {str(args.workspace.resolve())!r}")
-            if undo(root, store, args.before, args.after, args.path, confirm):
-                print(f"Verified recovery of {args.path!r}")
+            if len(args.paths) > 1:
+                print("Files are applied in order. A failure stops the batch and leaves earlier "
+                      "changes in place. Check history for per-file results.")
+            if undo_many(root, store, args.before, args.after, args.paths, confirm):
+                for path in args.paths:
+                    print(f"Verified recovery of {path!r}")
             else:
                 print("Cancelled. No recovery applied.")
 

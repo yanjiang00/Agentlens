@@ -1,6 +1,6 @@
 # Architecture draft
 
-The [M3 preview](../README.md) implements a local dashboard for controlled sessions, live observation, diffs, and confirmed single-file recovery. The CLI and dashboard share the same SQLite database, immutable file contents, and directory lock. This document also describes the planned MCP integration. See [repository research](repository-research.md) for supporting references.
+The [M4 preview](../README.md) implements controlled sessions, live observation, diffs and recovery. The CLI supports ordered multi-file recovery and export. The dashboard confirms one file at a time. Both share the same SQLite database, immutable file contents, and directory lock. This document also describes the planned MCP integration. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 
@@ -43,6 +43,8 @@ The monitor samples members of the Linux OS session about every 200 ms. CPU is t
 The observer coalesces changes into a scan request. The service scans the entire workspace on a request, after five seconds without a scan, and after the last known session member exits. It retries failed captures twice. Unchanged intermediate scans produce no checkpoint. A changed manifest and its events commit together. Renames appear as deletion and creation. A failed final scan leaves `final` unset. Full scans and the shared store lock favor small workspaces.
 
 On restart the service checks unresolved sessions without taking control of surviving processes. An unverified session stays locked as `unknown` until a check finds no survivors. Listing sessions or requesting a new launch triggers another check. Sessions that lost their monitor finish as `interrupted` and retain their committed checkpoints.
+
+New sessions also persist the Linux boot ID and leader start ticks from `/proc` alongside the epoch timestamp. The monitor compares kernel ticks across clock adjustments and checks the boot ID during restart reconciliation. Older rows without that information retain the epoch-based check.
 
 ## 2. Sessions and processes
 
@@ -124,6 +126,7 @@ Session and event lists accept `after` (exclusive numeric cursor, default 0) and
 | `POST /api/demo` | Start the fixed mock in a new temporary directory |
 | `GET /api/sessions/{id}/summary` | Count distinct changed paths and checkpoints, and list excluded paths with `offset` and `limit` |
 | `GET /api/events/{id}/diff` | Compare stored versions of a file without reading its current contents |
+| `GET /api/events/{id}/original` | Download the verified pre-change file as an attachment, with HTTP 404 for a creation |
 | `POST /api/recovery-plans` | Supply `{"event_id":1}` to preview a reverse diff with its workspace, path, and single-use ID |
 | `POST /api/recovery-plans/{id}/execute` | Supply `{"confirm":true}` to revalidate and execute, or `{"confirm":false}` to discard |
 

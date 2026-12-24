@@ -2,7 +2,7 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M3 preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
+**M4 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
 
 Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm single-file undo in the local dashboard or terminal. No model key or AI account is required. MCP integration is planned.
 
@@ -112,13 +112,35 @@ python3 -m agentlens --workspace /path/to/project undo 1 2 main.py
 
 `undo 1 2 main.py` restores the file from checkpoint 1 only if the current content and basic permissions match checkpoint 2. A file created between checkpoints will be deleted on confirmation. A deleted file can be restored if its parent directory still exists. Review the preview and type `yes` within two minutes. If a recovery is interrupted, run `history` to check the observed result.
 
+### Recover several files or export a copy
+
+The CLI accepts multiple paths from the same checkpoint pair. Review each reverse diff and confirm once. The service verifies all selected files and their backups before changing the first one. It applies paths in the order shown. A later failure leaves earlier changes in place and stops the batch. Check `history` for verified, interrupted and unattempted entries. The combined preview limit is 2 MiB.
+
+```sh
+python3 -m agentlens --workspace "$project" undo 1 3 note.txt src/main.py
+python3 -m agentlens --workspace "$project" history
+```
+
+If a manual edit conflicts with an undo, use **Download checkpoint** in the file diff to save the previous version. For a specific checkpoint, export to a new file in an existing directory outside the project and history store. This command writes a private copy (mode 0600) and refuses an existing destination.
+
+```sh
+python3 -m agentlens --workspace "$project" export 1 note.txt "$HOME/note.original.txt"
+```
+
 ### Coverage and storage
 
 - Checkpoints record states at scan time. They can miss intermediate writes and cannot identify the writer or reverse external actions such as database updates.
 - The scanner includes untracked files. It skips symbolic links, files with multiple hard links, special files, and [excluded names](agentlens/workspace.py) such as `.git`, `.env`, and `node_modules`. Review the exclusions before using sensitive projects. Backups are unencrypted.
 - The default store is `~/.local/share/agentlens`. To change it, pass `--data-dir /private/path` before the command each time. Use a dedicated directory outside the workspace with mode `0700`.
+- Add optional exclusions in `exclude.txt` inside the store, one UTF-8 filename pattern per line. For example, put `*.sqlite` and `private` on separate lines. Each pattern matches a file or directory name at any depth. Slashes are rejected. The built-in rules stay active. Check **Exclusions** after a snapshot. New rules leave previously stored content intact.
 - Limits are 10 MiB per file, 10,000 files per checkpoint, and 1 GiB of stored content. A failed scan can leave unreferenced content. There is no automatic cleanup yet.
 - Keep other editors, builds, and agents idle during recovery. AgentLens checks for intervening edits but cannot lock out external writers. It restores file contents and basic permission bits. Ownership, timestamps, ACLs, and extended attributes are outside this preview's scope.
+
+### Back up data, clean up or uninstall
+
+1. Stop controlled tasks, close the service and finish any CLI operations. Export individual files as needed. For a full offline backup, copy the private data directory as a unit, including `history.sqlite3`, `blobs/` and any rules. Keep permissions private. History uses the original workspace path, device and inode. Moving a project can prevent in-place recovery.
+2. To uninstall the source checkout, preserve your own changes first. Remove the checkout and its generated `.venv`, `web/node_modules` and `agentlens/static` directories. This installation creates no background startup service. The history store is separate.
+3. Keep the store for future use or delete only the dedicated AgentLens directory after verifying your backup. Removing the store destroys the local recovery history. Do not delete individual blobs, which may be shared across checkpoints. Remove temporary web demo projects only after checking the exact paths shown in their sessions. For containers, see [volume cleanup](docs/docker.md#start-with-an-isolated-workspace).
 
 ## Run the tests
 
@@ -149,7 +171,7 @@ For the optional browser smoke test, build the dashboard first. The test starts 
 
 Select a workspace → capture a baseline → launch a controlled process → save observed file versions → inspect diffs → stop the process → preview and confirm recovery.
 
-Before the first release, we plan to validate non-interactive execution of one real CLI using its existing authentication.
+The [M4 validation record](docs/validation.md) covers an authenticated non-interactive CLI invocation, a controlled stop, a failed output write and verified recovery. A separate [offline Gemini CLI replay](docs/validation.md#gemini-cli-offline-replay) exercises the real file tool using synthetic model responses. This preview does not claim general compatibility with interactive agents.
 
 ## Documentation
 
@@ -157,6 +179,7 @@ Before the first release, we plan to validate non-interactive execution of one r
 | --- | --- |
 | [Product scope](docs/product-scope.md) | Target users, first release features, limitations, and acceptance scenarios |
 | [Architecture](docs/architecture.md) | Components, data flow, snapshots, and recovery constraints |
+| [Validation](docs/validation.md) | Live CLI fixture, mock acceptance checks, timing and dependency notices |
 | [Docker and CI/CD](docs/docker.md) | Container workflows, platform limits, tests, and versioned image publishing |
 | [Roadmap](docs/roadmap.md) | Milestones with acceptance criteria |
 | [Repository research](docs/repository-research.md) | Sources, useful design ideas, and their application to this project |

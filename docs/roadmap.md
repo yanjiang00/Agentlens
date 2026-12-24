@@ -1,6 +1,6 @@
 # Development roadmap
 
-The [M3 dashboard preview](../README.md#try-the-dashboard) is available locally. M4 and later milestones are planned.
+The [M4 technical preview](validation.md) includes local verification and release checks. Publication remains pending. M5 and later milestones are planned.
 
 The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains in M6.
 
@@ -30,7 +30,7 @@ Deliver the background service, supervisor, file-event handling, reconciliation 
 
 Acceptance: capture the baseline before the agent's first write; reconcile protected files in the final scan after stopping; retain valid committed snapshots after abnormal service exit.
 
-## M3: Build a usable local dashboard (current preview)
+## M3: Build a usable local dashboard
 
 Deliver session lists, basic CPU/memory views, activity timelines, diffs, and recovery confirmation pages.
 
@@ -41,7 +41,7 @@ Deliver session lists, basic CPU/memory views, activity timelines, diffs, and re
 
 Acceptance: users can complete the mock demonstration without manipulating the database. Persistent history remains available after browser refreshes and service restarts.
 
-## M4: Meet the v0.1 release gate
+## M4: Meet the v0.1 release gate (current preview)
 
 Select one CLI already installed and authenticated by the user, and validate its non-interactive mode. Do not require another model provider or newly purchased API access.
 

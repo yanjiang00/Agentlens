@@ -1,6 +1,6 @@
 # Product scope draft
 
-This document defines the v0.1 release goals. The [M3 preview](../README.md) adds a local dashboard for controlled sessions, process samples, file history, and confirmed single-file recovery. Compatibility with a specific AI CLI remains unverified.
+This document defines the v0.1 release goals. The [M4 preview](../README.md) includes export, selected-file CLI recovery, a local dashboard and a [bounded non-interactive CLI validation](validation.md).
 
 ## 1. Problem and audience
 

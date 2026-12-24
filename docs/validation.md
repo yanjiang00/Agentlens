@@ -1,0 +1,100 @@
+# M4 validation record
+
+AgentLens remains a technical preview. These results cover one authenticated CLI check and one offline Gemini CLI replay on synthetic files. They establish compatibility with the specific invocations below. A version tag and distribution review are separate steps.
+
+## Opt-in CLI check
+
+The local check on 2026-12-23 used Ubuntu 24.04.3 LTS on WSL2 x86_64, kernel `6.18.58.1-microsoft-standard-WSL2`, Python 3.13.5, and `codex-cli 0.180.0-alpha.5.1` with an existing ChatGPT login. Claude Code 2.1.319 also reported a local login, but its service rejected the expired session. No Claude compatibility claim is made.
+
+After [installing the service dependencies](../README.md#run-a-controlled-session), run the check as an ordinary Linux user with the tested CLI on PATH. The check consumes existing subscription quota. It refuses to run in CI, as root or without the explicit flag. It does not purchase access, sign in, or copy credentials.
+
+```sh
+.venv/bin/python -m scripts.validate_cli --live
+```
+
+The [check](../scripts/validate_cli.py) calls the same supervisor used by the local service. It creates separate temporary workspace and history directories. It invokes the following argument array without a shell, substituting the relative output path for each case.
+
+```sh
+codex exec --ephemeral --ignore-user-config --no-read-memories --no-subagents \
+  --skip-git-repo-check --sandbox read-only --web-search disabled \
+  --output-last-message note.txt \
+  'Reply with only the literal word AFTER. Do not use any tools or read any files.'
+```
+
+| Case | Local observation |
+| --- | --- |
+| Graceful stop | After the CLI replaced the Python launch gate, the supervisor requested termination. The process exited with signal 15 (return code −15). Both baseline and final snapshots were available. |
+| Login, working directory and normal exit | With inherited authentication, the CLI returned 0 and wrote its final answer to the relative path `note.txt` inside the selected project. The file changed from `BEFORE` followed by a newline to `AFTER`. The timeline included a modification. |
+| Recovery | The fixture confirmed only the expected reverse diff. The restored bytes matched the original including the trailing newline. |
+| Write failure | The output path was changed to `locked/note.txt` with directory mode 0500 and file mode 0400. The CLI returned 1 and the file remained unchanged. No file event was recorded for it. |
+
+All three sessions retained healthy file observation. A process failure and a failed checkpoint are separate outcomes. Standard output and standard error are discarded by the supervisor. The read-only test checks the exit code, permissions and resulting bytes. It does not inspect the provider's error text. This exercise covers the CLI's own final-message writer. It leaves autonomous edits, authentication renewal, interactive prompts, long-running tool use and other versions unverified.
+
+## Gemini CLI offline replay
+
+On 2026-12-23 the [offline fixture](../scripts/validate_gemini.py) ran the official [Gemini CLI npm package](https://geminicli.com/docs/get-started/installation/) 0.74.1 with Node.js 22.23.3 in a Linux AMD64 container with networking disabled. The CLI's version-specific `--fake-responses-non-strict` option supplied synthetic model responses. The CLI itself executed its built-in `write_file` tool. Google sign-in, model availability, billing and online tool selection remain unverified.
+
+| Case | Observation |
+| --- | --- |
+| Graceful stop | AgentLens signaled the Node process after launch. Exit code −15, no file change. |
+| File modification | The tool reported success, the process exited with 0 and AgentLens recorded a modification of `note.txt`. The final checkpoint contained `AFTER` and a newline. |
+| Undo and later edit | The fixture checked the reverse diff, confirmed the restore and verified the exact original bytes. A subsequent manual edit caused a conflict and survived unchanged. |
+| Read-only file and directory | The tool returned `permission_denied`, yet the CLI exited with 0. Both checkpoints contained the original bytes and the timeline showed no modification. |
+
+All three sessions retained healthy observation. A successful process exit does not prove that every tool succeeded. The test captures only synthetic CLI events in a temporary directory outside the watched project, using an exec wrapper that preserves the process ID. The normal AgentLens service discards command output. It does not expose these tool results in the dashboard.
+
+To reproduce on Linux, use Docker and a compatible Linux Node.js executable on the same architecture as the image. From the repository root, build the local image and install the pinned CLI in a fresh temporary directory. Only setup requires network access.
+
+```sh
+docker build -t agentlens:gemini-check .
+fixture=$(mktemp -d)
+npm install --prefix "$fixture" --ignore-scripts --no-audit --no-fund @google/gemini-cli@0.74.1
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+  -v "$(command -v node):/usr/local/bin/node:ro" \
+  -v "$fixture/node_modules:/opt/fixture/node_modules:ro" \
+  -v "$PWD/scripts/validate_gemini.py:/opt/agentlens/scripts/validate_gemini.py:ro" \
+  --workdir /opt/agentlens --entrypoint python agentlens:gemini-check \
+  -m scripts.validate_gemini
+```
+
+The script uses a disposable home, a non-secret placeholder for CLI configuration and automatic edit approval only inside the isolated container. Do not mount login files or a real project. Remove the temporary npm directory after the run. The Gemini package is kept outside the production image and default CI.
+
+## Offline acceptance checks
+
+The local matrix passed 36 tests on each of Python 3.11, 3.12, 3.13 and 3.14. Chromium completed the dashboard workflow. The AMD64 and emulated ARM64 Linux images both passed the Compose checks, including history after recreation. Native ARM64 CI and publication are separate from these local results.
+
+| Scenario | Evidence |
+| --- | --- |
+| Modification, deletion, creation and later edits | [Checkpoint tests](../tests/test_checkpoints.py) compare restored bytes, modes, absent states and backups. Conflicts preserve manual edits and support export. |
+| Changed preview, links, altered workspace or corrupt content | The checkpoint tests exercise expiry, replacement of a parent with a link, hard links, changed directory identity and content integrity checks. |
+| Multiple selected files | A failure on the second of three paths leaves the first verified, the second interrupted and the third unattempted. A preflight conflict on the second file leaves both files untouched. |
+| Overlap, agent death, storage pressure and rapid writes | [Supervisor tests](../tests/test_sessions.py) check nested path refusal, a crashing child, unreadable files, capacity limits, injected disk-full and unstable-file errors, and final contents for 100 rapid writes. |
+| Process identity | The supervisor tests simulate a wall-clock change and a reused PID. A valid session remains controllable across a time adjustment. Mismatched identities block signaling. |
+| Service restart and confirmation | [API tests](../tests/test_api.py) check restart reconciliation, session history, credential rotation and single-use recovery plans. |
+| Dashboard | The [browser test](../tests/dashboard_smoke.py) runs the fixed local demo, reconnects the event feed, reloads, rejects a stale preview, downloads the original and restores a deletion. Its page rejects non-local HTTP requests. |
+| Container | The [container test](../tests/docker_smoke.py) checks bundled notices, private workspace and history volumes, container recreation and confirmed recovery. |
+
+The default tests and mock agents require no model provider. The CLI demo completed verified recovery in a container with networking disabled. CI repeats this check with `docker run --network none`. It downloads dependencies and browser binaries during setup and never runs the live check.
+
+### Local timing sample
+
+On the machine above with an Intel Core i7-1165G7 and an ext4 temporary directory, a single run took 0.755 seconds as reported by unittest. The test renames a file, deletes another, writes 100 tiny files containing their decimal indices, exits with code 17, verifies the final versions and restores one file. This includes process supervision, verification and teardown. It is a reproducibility sample, with no inference about overhead on larger projects.
+
+```sh
+.venv/bin/python -m unittest discover -s tests -k rapid_writes_crash_and_undo
+```
+
+## Artifact checks
+
+The image retains the project MIT notice in `/opt/agentlens/LICENSE`. The dashboard build copies the project license and the license files from installed frontend packages into `/assets/licenses.txt`. The Help dialog links to that file. [The build script](../web/notices.mjs) records the npm archive URLs and integrity entries from the lockfile. The checked packages were React and React DOM 19.3.1, Scheduler 0.28.0 and Vite 7.3.8 (MIT), Lucide React 0.577.0 (ISC with Feather's MIT notice), and Inter 5.3.2 (OFL-1.1).
+
+The Linux AMD64 build installed Python wheels from `files.pythonhosted.org`. The image contains pip's installation report at `/opt/agentlens/dependencies.json` with source URLs, archive hashes and resolved versions. The installed distributions keep their original license and notice files. The smoke test checks version correspondence, archive hashes and the presence of license files.
+
+| License recorded in the checked packages | Python distributions |
+| --- | --- |
+| MIT | fastapi, annotated-doc, annotated-types, anyio, h11, pydantic, pydantic_core, typing-inspection |
+| BSD-3-Clause | click, idna, psutil, starlette, uvicorn, websockets |
+| Apache-2.0 | opentelemetry-api, watchdog |
+| PSF-2.0 | typing_extensions |
+
+Before publishing, review the reports and accompanying notices from both final images, including the base distribution and any changes to transitive packages. Preserve upstream attribution and license files. No third-party agent binary, login or copied reference project is included in the image.

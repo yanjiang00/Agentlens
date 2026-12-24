@@ -35,7 +35,7 @@ export type Summary = {
 
 export type Plan = {id: string, root: string, path: string, diff: string}
 
-export async function api<T>(path: string, body?: unknown): Promise<T> {
+async function request(path: string, body?: unknown) {
   const response = await fetch('/api/' + path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
@@ -48,9 +48,22 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     sessionStorage.removeItem('token')
     window.dispatchEvent(new Event('disconnected'))
   }
-  const value = await response.json()
-  if (!response.ok) throw new Error(value.detail || 'Request failed')
-  return value
+  if (!response.ok) throw new Error((await response.json()).detail || 'Request failed')
+  return response
+}
+
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  return (await request(path, body)).json()
+}
+
+export async function downloadOriginal(event: Activity) {
+  const response = await request('events/' + event.id + '/original')
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = event.path?.split('/').pop() + '.checkpoint-' + event.before_id + '.backup'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
 
 export async function connect() {

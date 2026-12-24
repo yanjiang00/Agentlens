@@ -20,6 +20,7 @@ function Help() {
     <code>python3 -m agentlens --workspace /path/to/project run -- PROGRAM ARG</code>
     <p>Or use <strong>Run demo</strong> to watch a mock agent edit a new temporary project. No model or account is needed.</p>
     <p>Inspect a file diff and preview an undo after the session ends. Only the selected file can be restored. Pause other writers before confirming.</p>
+    <a href="/assets/licenses.txt" target="_blank" rel="noreferrer">Dashboard licenses</a>
   </>
 }
 

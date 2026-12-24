@@ -1,3 +1,4 @@
+import errno
 import os
 import sys
 import tempfile
@@ -171,9 +172,52 @@ if os.fork() == 0:
         with open_store(self.root, self.data) as (_, store):
             self.assertEqual(store.load(store.checkpoint(row["baseline"]).files["old"]), b"x")
 
+    def test_unreadable_baseline_prevents_execution(self):
+        (self.root / "private").touch()
+        with patch.object(workspace, "read_file", side_effect=PermissionError("unreadable")):
+            with self.assertRaises(PermissionError):
+                self.service.start(self.root, command("open('ran','w')"))
+        self.assertFalse((self.root / "ran").exists())
+        self.assertIsNone(self.row(1)["baseline"])
+        self.assertEqual(self.row(1)["protection"], "degraded")
+
+    def test_failed_end_scans_do_not_report_complete_protection(self):
+        cases = [
+            patch.object(storage.Store, "save", side_effect=OSError(errno.ENOSPC, "disk full")),
+            patch.object(workspace, "read_file", side_effect=Refused("File changed while reading")),
+        ]
+        for index, fault in enumerate(cases):
+            directory = self.root / str(index)
+            directory.mkdir()
+            with self.subTest(case=index), fault:
+                number = self.service.start(directory, command("open('new','w').write('data')"))
+                row = self.done(number)
+                self.assertEqual(row["exit_code"], 0)
+                self.assertIsNone(row["final"])
+                self.assertEqual(row["protection"], "degraded")
+                with open_store(directory, self.data) as (_, store):
+                    self.assertEqual(store.checkpoint(row["baseline"]).files, {})
+
+    def test_wall_clock_shift_does_not_interrupt_controlled_process(self):
+        number = self.service.start(self.root, command("import time; time.sleep(8)"))
+        row = self.row(number)
+        job = self.service.jobs[number]
+        with patch.object(processes.psutil.Process, "create_time", return_value=row["birth"] - 60):
+            self.assertTrue(processes.members(row["pid"], row["birth"], job.identity))
+            self.service.stop(number)
+            result = self.done(number)
+        self.assertEqual(result["exit_code"], -15)
+        self.assertEqual(result["protection"], "healthy")
+
     def test_pid_reuse_blocks_signal(self):
         proc = processes.psutil.Process()
-        with patch.object(proc, "create_time", return_value=0), patch.object(proc, "send_signal") as send:
+        identity = (processes.boot_id(), processes.start_ticks(proc.pid) + 1)
+        with patch.object(processes.psutil, "pids", return_value=[proc.pid]), \
+                patch.object(os, "getsid", return_value=proc.pid):
+            with self.assertRaisesRegex(Refused, "identity changed"):
+                processes.members(proc.pid, proc.create_time(), identity)
+        with patch.object(processes.psutil.Process, "__ne__", return_value=True), \
+                patch.object(proc, "send_signal") as send:
             with self.assertRaises(Refused):
                 processes.send_stop([proc], os.getsid(proc.pid), False)
             send.assert_not_called()

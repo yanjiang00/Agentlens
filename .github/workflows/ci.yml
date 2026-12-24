@@ -30,6 +30,14 @@ jobs:
       - run: 'python -m pip install --only-binary=:all: -r requirements.txt'
       - run: python -m pip check
       - run: python -m unittest discover -s tests -v
+      - name: Build dashboard and test recovery in Chromium
+        if: matrix.python == '3.13'
+        run: |
+          npm --prefix web ci --ignore-scripts --no-audit --no-fund
+          npm --prefix web run build
+          python -m pip install playwright==1.58.0
+          python -m playwright install --with-deps chromium
+          python tests/dashboard_smoke.py
 
   container:
     name: Container ${{ matrix.arch }}
@@ -57,6 +65,11 @@ jobs:
           docker compose -f compose.yaml -f compose.workspace.yaml config --quiet
           docker compose -f compose.yaml -f compose.dashboard.yaml config --quiet
       - run: docker compose build
+      - name: Verify the demo without network access
+        shell: bash
+        run: |
+          printf 'yes\n' | docker run --rm -i --network none "$AGENTLENS_IMAGE" demo |
+            grep -F 'Verified recovery of main.py'
       - run: python3 tests/docker_smoke.py --dashboard
       - name: Save tested release image
         if: github.event_name == 'push' && github.ref_type == 'tag'

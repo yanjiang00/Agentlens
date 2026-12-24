@@ -9,7 +9,7 @@ from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .workspace import DIR_FLAGS, Refused, Version, digest, scan
+from .workspace import DIR_FLAGS, Refused, Version, digest, read_file, scan
 
 BUDGET = 1024**3
 
@@ -45,6 +45,11 @@ CREATE TABLE IF NOT EXISTS sessions (
     cpu_percent REAL, rss_bytes INTEGER, children INTEGER, sample_error TEXT,
     started TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     ended TEXT
+);
+CREATE TABLE IF NOT EXISTS process_identities (
+    session_id INTEGER PRIMARY KEY REFERENCES sessions(id),
+    boot_id TEXT NOT NULL,
+    start_ticks INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
@@ -150,8 +155,22 @@ class Store(History):
                     or json.loads(key)[1:] == json.loads(self.workspace)[1:]):
                 raise Refused(f"Workspace overlaps an active or unverified session at {path!r}")
 
+    def exclusions(self):
+        directory = os.open(self.blobs.parent, DIR_FLAGS)
+        try:
+            _, raw, _ = read_file(directory, "exclude.txt")
+        finally:
+            os.close(directory)
+        try:
+            patterns = (raw or b"").decode("utf-8").splitlines()
+        except UnicodeDecodeError as exc:
+            raise Refused("Expected UTF-8 in exclude.txt") from exc
+        if any("/" in pattern or "\0" in pattern for pattern in patterns):
+            raise Refused("Use filename patterns without directory separators in exclude.txt")
+        return [pattern for pattern in patterns if pattern]
+
     def capture(self, root, *, previous=None, publish=None):
-        files, skipped = scan(root, self.save)
+        files, skipped = scan(root, self.save, self.exclusions())
         self.check_root(root)
         if previous and files == previous.files and skipped == previous.skipped:
             return previous
@@ -172,14 +191,22 @@ class Store(History):
             (self.workspace,),
         )
 
-    def begin_recovery(self, path, prior, target):
-        # The verified prior checkpoint holds the pre-recovery bytes or absence.
+    def reserve_recoveries(self, paths, prior, target):
+        """Publish the complete selection before any file can be changed."""
+        with self.db:
+            return [self.db.execute(
+                "INSERT INTO recoveries(workspace,path,prior_id,target_id,status) "
+                "VALUES (?,?,?,?, 'unattempted')", (self.workspace, path, prior, target),
+            ).lastrowid for path in paths]
+
+    def begin_recovery(self, number):
         with self.db:
             row = self.db.execute(
-                "INSERT INTO recoveries(workspace, path, prior_id, target_id) VALUES (?, ?, ?, ?)",
-                (self.workspace, path, prior, target),
+                "UPDATE recoveries SET status='pending' "
+                "WHERE id=? AND workspace=? AND status='unattempted'", (number, self.workspace),
             )
-        return row.lastrowid
+            if row.rowcount != 1:
+                raise Refused("Missing or previously attempted recovery")
 
     def finish(self, number, status):
         with self.db:

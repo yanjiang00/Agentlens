@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Check, FileDiff, History, X } from 'lucide-react'
-import { api, type Activity, type Plan } from './api'
+import { ArrowLeft, ArrowRight, Check, Download, FileDiff, History, X } from 'lucide-react'
+import { api, downloadOriginal, type Activity, type Plan } from './api'
 
 export function Dialog({title, close, children}: {
   title: string, close: () => void, children: ReactNode
@@ -70,6 +70,10 @@ export function Inspector({event, idle, close, done}: {
       </>}
       {diff ? <Diff text={plan?.diff || diff} /> : !error && 'Loading diff…'}
       {error && <p className="warning" role="alert">{error}</p>}
+      {!plan && event.kind !== 'created' && <button disabled={busy}
+        onClick={() => downloadOriginal(event).catch(err => setError(err.message))}>
+        <Download /> Download checkpoint #{event.before_id}
+      </button>}
       {!idle && <p className="warning">Wait for the session to finish before undoing a change.</p>}
     </section>
     <footer>

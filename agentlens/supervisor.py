@@ -85,8 +85,13 @@ class Supervisor:
                 number = row["id"]
                 if number in self.jobs:
                     continue
+                with database(self.data) as db:
+                    identity = db.execute(
+                        "SELECT boot_id,start_ticks FROM process_identities WHERE session_id=?",
+                        (number,),
+                    ).fetchone()
                 try:
-                    alive = processes.members(row["pid"], row["birth"])
+                    alive = processes.members(row["pid"], row["birth"], identity)
                 except (Refused, OSError, psutil.Error):
                     alive = True
                 with database(self.data) as db:
@@ -132,7 +137,7 @@ class Supervisor:
             if force and (not job.stop_at or time.monotonic() - job.stop_at < STOP_GRACE):
                 raise Refused(f"Request a graceful stop and wait {STOP_GRACE} seconds first")
             pid = job.process.pid
-            targets = processes.members(pid, job.birth)
+            targets = processes.members(pid, job.birth, job.identity)
             processes.send_stop(targets, pid, force)
             job.stop_at = job.stop_at or time.monotonic()
             with database(self.data) as db:
@@ -151,6 +156,7 @@ class Job:
         self.observer = Observer()
         self.thread = threading.Thread(target=self.monitor, name=f"session-{number}")
         self.process = self.birth = self.stop_at = None
+        self.identity = None
         self.last_warning = None
 
     def start(self, root, store, argv):
@@ -161,7 +167,10 @@ class Job:
         )
         self.process = processes.launch(root, argv)
         self.birth = psutil.Process(self.process.pid).create_time()
+        self.identity = (processes.boot_id(), processes.start_ticks(self.process.pid))
         with store.db as db:
+            db.execute("INSERT INTO process_identities(session_id,boot_id,start_ticks) VALUES(?,?,?)",
+                       (self.number, *self.identity))
             update(db, self.number, state="running", pid=self.process.pid, birth=self.birth)
             record(db, self.number, "running")
         self.thread.start()
@@ -225,7 +234,7 @@ class Job:
         orphaned = False
         while not self.owner.closing.is_set():
             code = self.process.poll()
-            group = processes.members(leader, self.birth)
+            group = processes.members(leader, self.birth, self.identity)
             if code is not None and not group:
                 break
             if code is not None and not orphaned:
