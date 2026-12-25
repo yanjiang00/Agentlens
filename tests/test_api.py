@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -30,8 +31,8 @@ class ServiceTests(unittest.TestCase):
                     "--data-dir", self.data, "--workspace", self.root]
         self.start_service()
 
-    def start_service(self):
-        self.server = subprocess.Popen([*self.cli, "serve"])
+    def start_service(self, *options, env=None):
+        self.server = subprocess.Popen([*self.cli, "serve", *options], env=env)
         self.addCleanup(self.shutdown, self.server)
         for _ in range(150):
             if self.server.poll() is not None:
@@ -84,8 +85,59 @@ class ServiceTests(unittest.TestCase):
         self.api("dashboard/connect", ticket, headers={}, status=409)
         return {"Authorization": f"Bearer {token}"}
 
+    def test_output_scope_live_reconnect_and_restart(self):
+        browser = self.browser()
+        origin = f"http://127.0.0.1:{self.port}"
+        url = f"ws://127.0.0.1:{self.port}/api/sessions/1/output"
+        protocols = ["agentlens", browser["Authorization"].split()[1]]
+        for source, credentials in (("https://invalid.example", protocols), (origin, ["agentlens", "bad"])):
+            with self.assertRaises(InvalidStatus):
+                connect(url, origin=source, subprotocols=credentials, proxy=None)
+        row = self.cli_json("run", "--show-output", "--", sys.executable, "-I", "-c", """
+import sys, time
+from pathlib import Path
+print("private-output-test", flush=True)
+deadline = time.monotonic() + 8
+while not Path("continue").exists() and time.monotonic() < deadline:
+    time.sleep(.02)
+print("final message", file=sys.stderr)
+""")
+        self.assertEqual(row["id"], 1)
+        with connect(url, origin=origin, subprotocols=protocols, proxy=None) as feed:
+            first = json.loads(feed.recv(timeout=4))
+            if not first["chunks"]:
+                first = json.loads(feed.recv(timeout=4))
+            self.assertFalse(first["closed"])
+            self.assertEqual(first["chunks"], [["stdout", "private-output-test\n"]])
+        (self.root / "continue").touch()
+        with connect(url, origin=origin, subprotocols=protocols, proxy=None) as feed:
+            while True:
+                last = json.loads(feed.recv(timeout=4))
+                if last["closed"]:
+                    break
+            self.assertEqual(last["chunks"], first["chunks"] + [["stderr", "final message\n"]])
+        for _ in range(100):
+            if self.api("sessions/1")["ended"]:
+                break
+            time.sleep(.05)
+        self.assertNotIn("private-output-test", str(self.api("events")))
+        self.assertNotIn("private-output-test", str(self.api("sessions")))
+        self.cli_json("run", "--", sys.executable, "-I", "-c", "print('private')")
+        with connect(url.replace("/1/", "/2/"), additional_headers=self.headers, proxy=None) as feed:
+            self.assertEqual(json.loads(feed.recv(timeout=4)), {"available": False})
+        self.shutdown(self.server)
+        for path in self.data.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"private-output-test", path.read_bytes())
+        self.start_service()
+        with connect(url, additional_headers=self.headers, proxy=None) as feed:
+            self.assertEqual(json.loads(feed.recv(timeout=4)), {"available": False})
+
     def test_dashboard_privileges_and_stream(self):
         browser = self.browser()
+        self.assertEqual(self.api("agents", headers=browser)["workspaces"], [])
+        self.api("launch-plans", {"agent": "codex", "workspace": str(self.root),
+                                 "prompt": "make a change"}, headers=browser, status=409)
         self.assertNotEqual(browser, self.headers)
         self.assertEqual(self.status(browser), 200)
         self.api("sessions", {}, headers=browser, status=403)
@@ -104,6 +156,82 @@ class ServiceTests(unittest.TestCase):
         self.start_service()
         self.assertEqual(self.status(browser), 403)
         self.assertEqual(self.api("sessions", headers=self.browser())[0]["id"], row["id"])
+
+    def launcher(self):
+        self.shutdown(self.server)
+        program = self.data.parent / "codex"
+        program.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > arguments\n")
+        program.chmod(0o700)
+        self.start_service("--allow-workspace", self.root, "--agent-path", f"gemini={program}",
+                           env={**os.environ, "PATH": str(program.parent)})
+        self.headers = self.browser()
+        return program, {"agent": "codex", "workspace": str(self.root),
+                         "prompt": "hello $(touch unexpected); echo 'test'\nsecond line"}
+
+    def test_dashboard_launch(self):
+        program, body = self.launcher()
+        catalog = self.api("agents")
+        self.assertEqual(catalog["workspaces"], [str(self.root)])
+        self.assertEqual({a["id"]: a["path"] for a in catalog["agents"]},
+                         {"codex": str(program), "claude": None, "gemini": str(program)})
+        for invalid in ({"agent": "claude"}, {"agent": str(program)}, {"prompt": " --help"},
+                        {"prompt": "  "}, {"prompt": "a\0b"}, {"workspace": str(self.root.parent)}):
+            self.api("launch-plans", {**body, **invalid}, status=409)
+        self.api("launch-plans", {**body, "argv": ["other"]}, status=422)
+        self.api("launch-plans", {**body, "capture_output": "true"}, status=422)
+        self.api("launch-plans", {**body, "prompt": "x"*4001}, status=422)
+        self.assertEqual(self.api("launch-plans", {**body, "agent": "gemini"})["argv"],
+                         [str(program), "-p", body["prompt"]])
+        confirm = {"confirm": True, "prompt": body["prompt"]}
+
+        def preview():
+            plan = self.api("launch-plans", body)
+            self.assertFalse(plan["capture_output"])
+            self.assertEqual(plan["argv"], [str(program), "exec", "--ephemeral", "--sandbox",
+                                            "workspace-write", body["prompt"]])
+            return f"launch-plans/{plan['id']}/execute"
+
+        for changed in ({"confirm": False}, {"prompt": "another task"}):
+            url = preview()
+            self.api(url, {**confirm, **changed}, status=409)
+            self.api(url, confirm, status=409)
+        url = preview()
+        self.api(url, {**confirm, "confirm": "true"}, status=422)
+        self.api(url, {**confirm, "workspace": "/"}, status=422)
+        self.api(url, {**confirm, "capture_output": True}, status=422)
+        self.assertEqual(self.api("sessions"), [])
+        self.assertFalse(list(self.root.iterdir()))
+        session = self.api(url, confirm, status=201)
+        self.api(url, confirm, status=409)
+        self.assertEqual(session["name"], "Codex")
+        for _ in range(100):
+            if self.api("sessions/1")["ended"]:
+                break
+            time.sleep(.05)
+        self.assertEqual(self.api("sessions/1")["exit_code"], 0)
+        self.assertNotIn(body["prompt"], str(self.api("sessions")))
+        self.assertEqual((self.root / "arguments").read_text(),
+                         "exec\n--ephemeral\n--sandbox\nworkspace-write\n" + body["prompt"] + "\n")
+        event, = self.api("events?files=true")
+        self.assertEqual(event["path"], "arguments")
+        plan = self.api("recovery-plans", {"event_id": event["id"]})
+        self.api(f"recovery-plans/{plan['id']}/execute", {"confirm": True})
+        self.assertFalse(list(self.root.iterdir()))
+
+    def test_launch_rejects_replaced_directory_and_executable(self):
+        program, body = self.launcher()
+        confirm = {"confirm": True, "prompt": body["prompt"]}
+        first, second = [self.api("launch-plans", body)["id"] for _ in range(2)]
+        moved = self.root.rename(self.root.with_name("moved"))
+        self.root.mkdir()
+        self.api(f"launch-plans/{first}/execute", confirm, status=409)
+        self.root.rmdir()
+        moved.rename(self.root)
+        program.rename(program.with_suffix(".old"))
+        program.write_text("#!/bin/sh\nexit 1\n")
+        program.chmod(0o700)
+        self.api(f"launch-plans/{second}/execute", confirm, status=409)
+        self.assertEqual(self.api("sessions"), [])
 
     def test_preview_conflict_confirmation_and_history(self):
         note = self.root / "note"

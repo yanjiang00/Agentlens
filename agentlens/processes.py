@@ -21,11 +21,12 @@ os.execvp(sys.argv[1], sys.argv[1:])
 """
 
 
-def launch(root, argv):
+def launch(root, argv, *, capture_output=False):
+    destination = subprocess.PIPE if capture_output else subprocess.DEVNULL
     return subprocess.Popen(
         [sys.executable, "-I", "-S", "-c", _GATE, *argv],
         cwd=f"/proc/self/fd/{root}", start_new_session=True,
-        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdin=subprocess.PIPE, stdout=destination, stderr=destination,
     )
 
 

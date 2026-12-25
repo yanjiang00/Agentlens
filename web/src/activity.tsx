@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Activity as Pulse, ArrowRight, ChevronLeft, ChevronRight, CircleCheck, FileMinus2,
-  FilePenLine, FilePlus2, Files, Info, ListFilter, RotateCcw, ShieldOff } from 'lucide-react'
+  FilePenLine, FilePlus2, Files, Info, ListFilter, RotateCcw, ShieldOff, Terminal } from 'lucide-react'
 import { api, newest, timestamp, type Activity, type Session, type Summary } from './api'
 import { Inspector } from './dialogs'
+import { Output } from './output'
 
-const tabs = ['File changes', 'Activity', 'Exclusions']
-const icons = [Files, Pulse, ShieldOff]
+const tabs = ['File changes', 'Activity', 'Exclusions', 'Output']
+const icons = [Files, Pulse, ShieldOff, Terminal]
 const kinds = ['created', 'modified', 'deleted']
 const labels: Record<string, string> = {
   baseline: 'Baseline saved', observed: 'Checkpoint saved', final: 'Final checkpoint',
@@ -56,6 +57,7 @@ export function Timeline({session, summary, revision, done}: {
   const before = pages[page]
   const size = 10
   useEffect(() => {
+    if (tab === 3) return
     let current = true
     const prefix = 'events?session_id=' + session.id + '&files=' + (tab === 0)
     const result = tab === 2 ?
@@ -71,6 +73,7 @@ export function Timeline({session, summary, revision, done}: {
   }, [session.id, revision, before, page, tab])
 
   function navigate(index: number, cursors: number[]) {
+    setError('')
     setTab(index)
     setPages(cursors)
     setEvents(undefined)
@@ -85,7 +88,7 @@ export function Timeline({session, summary, revision, done}: {
       </button>
     })}</nav>
     {error && <p className="warning">{error}</p>}
-    {tab === 2 ? <>
+    {tab === 3 ? <Output id={session.id} /> : tab === 2 ? <>
       <div className="note"><Info />{coverage?.latest ?
         'Excluded paths at checkpoint #' + coverage.latest + '. Their contents cannot be restored.' :
         'Waiting for checkpoint coverage.'}</div>

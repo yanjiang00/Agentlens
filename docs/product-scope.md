@@ -1,6 +1,6 @@
 # Product scope draft
 
-This document defines the v0.1 release goals. The [M5 preview](../README.md) includes export, selected-file CLI recovery, a local dashboard, a [bounded non-interactive CLI validation](validation.md) and [read-only MCP tools](mcp.md).
+This document defines the v0.1 release goals. The [M6.2 preview](../README.md) includes export, selected-file CLI recovery, a local dashboard with opt-in agent launches and live output, a [bounded non-interactive CLI validation](validation.md) and [read-only MCP tools](mcp.md).
 
 ## 1. Problem and audience
 
@@ -22,7 +22,7 @@ The initial product delivers controlled sessions and trustworthy file recovery. 
 | Renames | Display moves when supported by reliable events; otherwise represent them as deletion and creation |
 | History views | Sessions, timeline, coverage status, affected paths, and text diffs |
 | Recovery | Stop controlled processes, select files and saved versions, preview, confirm, reject conflicts, and verify results |
-| Interface | CLI for launching and management; local web pages for history, diffs, and recovery |
+| Interface | CLI for launching and management, local web pages for approved launches, history, diffs, and recovery |
 
 A stopped process does not establish that no other process is writing to the workspace. Users must stop editing, builds, and other writers. Export historical copies when concurrent access cannot be ruled out.
 

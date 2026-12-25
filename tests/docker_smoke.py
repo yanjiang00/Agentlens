@@ -64,8 +64,8 @@ for item in packages:
                 "assets = re.findall(r'/assets/[^\\\"]+', html); assert assets; "
                 "assert all(u.urlopen(base + path).status == 200 for path in assets)")
         execute("python", "-I", "-c", "open('note.txt','w').write('original')")
-        session = json.loads(cli("run", "--", "python", "-I", "-c",
-                                 "open('note.txt','w').write('edited')"))
+        session = json.loads(cli("run", "--show-output", "--", "python", "-I", "-c",
+                                 "open('note.txt','w').write('edited'); print('edit done')"))
         deadline = time.monotonic() + 30
         while not session["ended"] and time.monotonic() < deadline:
             time.sleep(0.3)
@@ -75,8 +75,20 @@ for item in packages:
         assert any(e["kind"] == "modified" and e["path"] == "note.txt" for e in events)
         pair = str(session["baseline"]), str(session["final"]), "note.txt"
         assert "+edited" in cli("diff", *pair)
+        read_output = """
+import sys
+from pathlib import Path
+from websockets.sync.client import connect
+token = (Path.home() / ".local/share/agentlens/service.token").read_text()
+url = "ws://127.0.0.1:8765/api/sessions/" + sys.argv[1] + "/output"
+with connect(url, additional_headers={"Authorization": "Bearer " + token}, proxy=None) as feed:
+    print(feed.recv(timeout=5))
+"""
+        output = json.loads(execute("python", "-I", "-c", read_output, str(session["id"])))
+        assert output["closed"] and output["chunks"] == [["stdout", "edit done\n"]]
         start()
         assert json.loads(cli("sessions")) == [session]
+        assert not json.loads(execute("python", "-I", "-c", read_output, str(session["id"])))["available"]
         execute("python", "-I", "-c", """
 import asyncio
 from mcp import Client, StdioServerParameters

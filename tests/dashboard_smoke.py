@@ -29,18 +29,31 @@ def exercise(page, cli, tmp):
         window.WebSocket = class extends WebSocket {
             constructor(...args) {
                 super(...args)
-                window.feed = this
+                if (this.url.endsWith("/output")) window.outputFeed = this
+                else window.feed = this
             }
         }
     """)
     page.goto(link)
+    page.get_by_role("button", name="Gemini CLI").click()
+    assert page.locator("dialog button[aria-pressed=true]").inner_text().startswith("Gemini CLI")
+    page.get_by_role("button", name="Cancel").click()
     page.locator(".intro button").click()
     page.get_by_text("Live feed", exact=True).wait_for()
     assert not page.evaluate("location.hash")
+    page.get_by_role("button", name="Output").click()
+    pane = page.get_by_label("Session output")
+    pane.filter(has_text="Inspecting checkout files").wait_for()
+    page.get_by_text("Streaming", exact=True).wait_for()
     page.evaluate("window.feed.close()")
+    page.evaluate("window.outputFeed.close()")
     page.get_by_text("Reconnecting", exact=True).wait_for()
+    page.get_by_text("Reconnecting…", exact=True).wait_for()
     page.get_by_text("Live feed", exact=True).wait_for()
     page.get_by_text("Completed", exact=True).wait_for()
+    page.get_by_text("Stream ended", exact=True).wait_for()
+    assert pane.inner_text().count("Inspecting checkout files") == 1
+    assert "Finished the demo edits." in pane.inner_text()
     page.reload()
 
     page.get_by_text("src/pricing.py", exact=True).click()
@@ -69,9 +82,57 @@ def exercise(page, cli, tmp):
     page.get_by_text("Exclusions", exact=False).first.click()
     page.get_by_text(".env.example", exact=True).wait_for()
     page.set_viewport_size({"width": 390, "height": 844})
+    page.get_by_role("button", name="Output").click()
+    pane.filter(has_text="Finished the demo edits.").wait_for()
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
     page.get_by_text("File changes", exact=True).click()
     page.get_by_text("src/pricing.py", exact=True).wait_for()
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
+
+    page.get_by_role("button", name="New session").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Gemini CLI").click()
+    assert dialog.get_by_role("button", name="Claude Code").is_disabled()
+    project = tmp / "second project"
+    dialog.get_by_label("Workspace").select_option(str(project))
+    dialog.get_by_label("Task").fill("Create a report")
+    capture = dialog.get_by_label("Show live output")
+    assert not capture.is_checked()
+    capture.check()
+    dialog.get_by_role("button", name="Review launch").click()
+    dialog.get_by_text(str(project), exact=True).wait_for()
+    dialog.get_by_text("Output shared with all connected dashboards.").wait_for()
+    assert dialog.evaluate("node => node.scrollWidth <= node.clientWidth")
+    dialog.get_by_role("button", name="Back").click()
+    assert dialog.get_by_label("Task").input_value() == "Create a report"
+    assert capture.is_checked()
+    assert not list(project.iterdir())
+    page.set_viewport_size({"width": 1280, "height": 800})
+    dialog.get_by_role("button", name="Review launch").click()
+    dialog.get_by_role("button", name="Start session").click()
+    page.locator("h1").filter(has_text="Gemini CLI").wait_for()
+    page.get_by_text("Exited", exact=True).first.wait_for()
+    page.get_by_role("button", name="Output").click()
+    page.get_by_text("Stream ended", exact=True).wait_for()
+    assert pane.locator(".stdout").inner_text().strip() == "<b>report</b>"
+    assert not pane.locator("b").count()
+    assert pane.locator(".stderr").inner_text().strip() == "sample warning"
+    page.get_by_role("button", name="File changes").click()
+    page.get_by_text("report.txt", exact=True).click()
+    page.get_by_text("Preview undo", exact=True).wait_for()
+    assert (project / "report.txt").read_text() == "Create a report"
+    assert not list((tmp / "first").iterdir())
+    page.locator("dialog header button").click()
+    page.get_by_role("button", name="New session").click()
+    assert not capture.is_checked()
+    dialog.get_by_label("Task").fill("Test the default output setting")
+    dialog.get_by_role("button", name="Review launch").click()
+    dialog.get_by_text("Terminal output will be discarded.").wait_for()
+    dialog.get_by_role("button", name="Start session").click()
+    page.locator("h1").filter(has_text="Codex").wait_for()
+    page.get_by_role("button", name="Output").click()
+    page.get_by_text("No output available", exact=True).wait_for()
+    assert not pane.count()
     assert not errors, errors
 
 
@@ -83,7 +144,17 @@ def main():
         cli = [os.getenv("AGENTLENS_PYTHON", sys.executable), "-m", "agentlens", "--port", port,
                "--data-dir", str(Path(tmp) / "history")]
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
-        server = subprocess.Popen([*cli, "serve"], env={**os.environ, "TMPDIR": tmp})
+        first, second = Path(tmp) / "first", Path(tmp) / "second project"
+        first.mkdir()
+        second.mkdir()
+        for name in ("codex", "gemini"):
+            stub = Path(tmp) / name
+            stub.write_text("#!/bin/sh\nprintf '%s' \"$2\" > report.txt\n"
+                            "echo '<b>report</b>'\necho 'sample warning' >&2\n")
+            stub.chmod(0o700)
+        server = subprocess.Popen([*cli, "serve", "--allow-workspace", first,
+                                   "--allow-workspace", second],
+                                  env={**os.environ, "TMPDIR": tmp, "PATH": tmp})
         try:
             for _ in range(150):
                 if server.poll() is not None:

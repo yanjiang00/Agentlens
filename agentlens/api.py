@@ -5,16 +5,18 @@ import os
 import re
 import secrets
 import sqlite3
+from contextlib import ExitStack
 
 import psutil
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 
 from .activity import event_rows, session_rows
 from .dashboard import add_dashboard
+from .launchers import Launchers
 from .supervisor import Supervisor
 from .workspace import Refused
 
@@ -22,6 +24,7 @@ from .workspace import Refused
 class Launch(BaseModel):
     workspace: str
     argv: list[str] = Field(min_length=1)
+    capture_output: StrictBool = False
 
 
 class LocalAccess:
@@ -48,7 +51,7 @@ class LocalAccess:
         if len(auth) != 1 or not secrets.compare_digest(auth[0].encode(), b"Bearer " + self.browser):
             return False
         return method == "GET" or (method == "POST" and re.fullmatch(
-            r"/api/(demo|sessions/[0-9]+/stop|recovery-plans(/[a-f0-9]{64}/execute)?)", path
+            r"/api/(demo|sessions/[0-9]+/stop|(?:recovery|launch)-plans(/[a-f0-9]{64}/execute)?)", path
         ))
 
     async def __call__(self, scope, receive, send):
@@ -81,11 +84,11 @@ class LocalAccess:
         await self.app(scope, receive, secured)
 
 
-def make_app(supervisor, port, token):
+def make_app(supervisor, port, token, launchers):
     app = FastAPI(openapi_url=None)
     browser_token = secrets.token_hex(32)
     app.add_middleware(LocalAccess, port=port, token=token, browser_token=browser_token)
-    add_dashboard(app, supervisor, browser_token)
+    add_dashboard(app, supervisor, browser_token, launchers)
     data = supervisor.data
 
     @app.exception_handler(Refused)
@@ -116,7 +119,33 @@ def make_app(supervisor, port, token):
         if (not os.path.isabs(body.workspace) or not body.argv[0]
                 or any("\0" in arg for arg in [body.workspace, *body.argv])):
             raise Refused("Expected an absolute workspace and a valid argument array")
-        return session(supervisor.start(body.workspace, body.argv))
+        return session(supervisor.start(body.workspace, body.argv, capture_output=body.capture_output))
+
+    @app.websocket("/api/sessions/{number}/output")
+    async def output(ws: WebSocket, number: int):
+        await ws.accept(subprotocol="agentlens" if "agentlens" in ws.scope["subprotocols"] else None)
+        try:
+            buffer = await run_in_threadpool(supervisor.output, number)
+            if buffer is None:
+                await ws.send_json({"available": False})
+                await ws.close()
+                return
+            revision = -1
+            while True:
+                snapshot = buffer.snapshot(revision)
+                if snapshot:
+                    await ws.send_json({"available": True, **snapshot})
+                    if snapshot["closed"]:
+                        await ws.close()
+                        return
+                    revision = snapshot["revision"]
+                try:
+                    if (await asyncio.wait_for(ws.receive(), timeout=0.25))["type"] == "websocket.disconnect":
+                        return
+                except TimeoutError:
+                    pass
+        except WebSocketDisconnect:
+            pass
 
     @app.post("/api/sessions/{number}/stop")
     def stop(number: int, force: bool = False):
@@ -151,12 +180,14 @@ def make_app(supervisor, port, token):
     return app
 
 
-def serve(data, port):
+def serve(data, port, workspaces=(), overrides=()):
     import uvicorn
 
     if not 1 <= port <= 65535:
         raise Refused("Port must be between 1 and 65535")
-    with Supervisor(data) as supervisor:
+    with ExitStack() as stack:
+        launchers = Launchers(data, stack, workspaces, overrides)
+        supervisor = stack.enter_context(Supervisor(data))
         token = secrets.token_hex(32)
         credentials = supervisor.data / "service.token"
         credentials.unlink(missing_ok=True)
@@ -168,7 +199,7 @@ def serve(data, port):
             published = (os.path.isfile("/.dockerenv")
                          and os.getenv("AGENTLENS_CONTAINER_PORT") == str(port))
             host = "0.0.0.0" if published else "127.0.0.1"
-            uvicorn.run(make_app(supervisor, port, token), host=host, port=port,
+            uvicorn.run(make_app(supervisor, port, token, launchers), host=host, port=port,
                         access_log=False, proxy_headers=False)
         finally:
             credentials.unlink(missing_ok=True)

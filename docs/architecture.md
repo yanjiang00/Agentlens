@@ -1,6 +1,6 @@
 # Architecture draft
 
-The [M5 preview](../README.md) implements controlled sessions, live observation, diffs and recovery. The CLI supports ordered multi-file recovery and export. The dashboard confirms one file at a time. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
+The [M6.2 preview](../README.md) implements controlled sessions, live observation, diffs and recovery. The CLI supports ordered multi-file recovery and export. The dashboard can launch approved agents, display optional process output and confirm recovery one file at a time. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 
@@ -33,7 +33,7 @@ flowchart TD
 | Storage | SQLite transactions, immutable content files, recovery journals, and startup reconciliation |
 | API / events | Paginated queries, controlled writes, post-commit notifications, and reconnection catch-up |
 | MCP server | Scoped read-only queries and advisory rollback previews over stdio |
-| Agent adapters (later) | Per-CLI launch methods, inherited authentication, exit semantics, and optional structured events |
+| Agent launch profiles | Discover trusted executables and construct fixed non-interactive argument arrays |
 
 The service uses Python, FastAPI, SQLite, psutil, and Watchdog. [Service dependencies](../requirements.txt) include the official Python MCP SDK. Vite builds the React and TypeScript dashboard into `agentlens/static`. The service and CLI also work without that build.
 
@@ -59,7 +59,15 @@ New sessions also persist the Linux boot ID and leader start ticks from `/proc` 
 
 Session states include `preparing / running / stopping / exited / failed / interrupted / unknown`. Protection has separate states: `healthy / degraded / unavailable`. After a service restart, reconcile process identities before taking action; never automatically rerun the original command.
 
-The first release does not persist environment variables, full command arguments, or terminal output. Store only display names and necessary executable information. Output recording would require a separate design for secret handling and capacity limits.
+AgentLens does not persist environment variables, full command arguments or terminal output as session metadata. Checkpoints may still include these values if an agent writes them into protected files.
+
+### Optional output
+
+Only the mock demo captures output automatically. The CLI flag `run --show-output` and the dashboard's **Show live output** checkbox opt in per launch. The dashboard binds this choice to the launch preview. All authenticated dashboards share access to the resulting text, which can include secrets. Output is absent from SQLite, the activity feed and MCP.
+
+Before the launch gate opens, one [reader thread](../agentlens/output.py) polls separate stdout and stderr pipes. It drains both even without a browser. Each pipe has its own incremental UTF-8 decoder. Invalid bytes become replacement characters. The reader strips common color codes and control characters. React renders the result as text. Ordering between channels reflects read order. No terminal emulation or stdin forwarding is provided.
+
+Each active capture keeps the newest 65,536 characters across at most 512 chunks. The supervisor retains the eight most recently completed captures until eviction or service shutdown. On session shutdown the reader allows a short drain period, then marks an incomplete stream interrupted if another process still holds a pipe open. A writer may encounter a broken pipe if the service exits.
 
 ## 3. File observation and snapshots
 
@@ -112,7 +120,11 @@ After a restart, inspect unfinished recovery journals and actual file contents. 
 
 The service listens on `127.0.0.1:8765` by default. Each startup creates a fresh bearer token in `service.token` in the private data directory. The CLI reads it automatically and sends `Authorization: Bearer <token>`. Anyone with this token can start commands with the service user's privileges. All requests must provide the matching loopback Host including the port. If supplied, Origin must match the service's HTTP origin.
 
-The public page and assets contain no workspace data. The `dashboard` command requests a single-use ticket valid for 60 seconds. The browser removes the ticket from the URL fragment and exchanges it for a separate service-scoped bearer token stored in `sessionStorage`. This credential allows reads, the fixed demo, stop requests and confirmed recovery. Only the CLI credential permits arbitrary launches or link issuance. Browser WebSockets offer `agentlens` and the browser token in the subprotocol header, require the exact Origin, and negotiate only `agentlens`. Restarting the service invalidates all credentials and outstanding previews.
+The public page and assets contain no workspace data. The `dashboard` command requests a single-use ticket valid for 60 seconds. The browser removes the ticket from the URL fragment and exchanges it for a separate service-scoped bearer token stored in `sessionStorage`. This credential allows reads, the fixed demo, stop requests, confirmed recovery and explicitly enabled profile launches. Only the CLI credential permits arbitrary launches or link issuance. Browser WebSockets offer `agentlens` and the browser token in the subprotocol header, require the exact Origin, and negotiate only `agentlens`. Restarting the service invalidates all credentials and outstanding previews.
+
+The [launcher registry](../agentlens/launchers.py) checks absolute PATH entries and optional executable overrides at startup. The service owner grants workspaces with `serve --allow-workspace`. Each grant pins a directory descriptor until shutdown. Confirmation checks the canonical path and directory identity against the open workspace. The service checks executable identity at preview, at confirmation and after baseline capture. It trusts the service host, executable installation, interpreter, configuration and environment. These checks do not isolate agents from the host.
+
+Launch previews expire after 60 seconds. The service keeps a bounded set of single-use IDs mapped to the profile, approved directory, output preference and task digest. The client resubmits the same task on confirmation. The service reconstructs the command without a shell and passes the task as one argument. AgentLens does not write a separate prompt log. Agent-generated files may contain the task and enter history like other observed files.
 
 Session and event lists accept `after` (exclusive numeric cursor, default 0) and `limit` (1–500, default 100). Supplying `before` returns rows below that ID in descending order. Use `files=true` to limit events to observed file changes. Event IDs increase across sessions. A WebSocket connection first replays committed events after the cursor, then polls SQLite for new events every 250 ms. The dashboard resumes from the last received ID and refreshes the visible page.
 
@@ -121,17 +133,23 @@ Session and event lists accept `after` (exclusive numeric cursor, default 0) and
 | `POST /api/sessions` | Submit JSON such as `{"workspace":"/absolute/project","argv":["python3","task.py"]}` and receive the session |
 | `GET /api/sessions` | List session history and sampled resources |
 | `GET /api/sessions/{id}` | Retrieve a session with its checkpoint IDs and protection status |
+| `WS /api/sessions/{id}/output` | Read the in-memory output buffer. Uses the same credential and Origin checks as the event feed |
 | `POST /api/sessions/{id}/stop` | Request graceful termination. Supply `?force=true` only after a three-second grace period |
 | `GET /api/events?session_id=1&after=0` | Fetch events, optionally filtered by session |
 | `WS /api/events?session_id=1&after=0` | Stream the same events with an optional session filter and cursor |
 | `POST /api/dashboard/link` | Request a single-use link ticket with the CLI credential |
 | `POST /api/dashboard/connect` | Exchange a JSON `ticket` for the dashboard credential |
 | `POST /api/demo` | Start the fixed mock in a new temporary directory |
+| `GET /api/agents` | List profiles with resolved executable paths or null, plus approved workspaces |
+| `POST /api/launch-plans` | Submit `agent`, `workspace`, `prompt` (1–4,000 characters) and optional `capture_output` to review the launch |
+| `POST /api/launch-plans/{id}/execute` | Supply `{"confirm":true,"prompt":"same task"}` once to start a monitored session |
 | `GET /api/sessions/{id}/summary` | Count distinct changed paths and checkpoints, and list excluded paths with `offset` and `limit` |
 | `GET /api/events/{id}/diff` | Compare stored versions of a file without reading its current contents |
 | `GET /api/events/{id}/original` | Download the verified pre-change file as an attachment, with HTTP 404 for a creation |
 | `POST /api/recovery-plans` | Supply `{"event_id":1}` to preview a reverse diff with its workspace, path, and single-use ID |
 | `POST /api/recovery-plans/{id}/execute` | Supply `{"confirm":true}` to revalidate and execute, or `{"confirm":false}` to discard |
+
+Both launch endpoints accept the strict boolean `capture_output` (default false) when submitting a command or creating a preview. The output socket sends `{"available":false}` and closes for disabled, evicted or unknown sessions. Otherwise it sends a full bounded snapshot on connection and when the revision changes. Each snapshot contains `available`, `revision`, `chunks` (pairs of stream name and text), `truncated`, `interrupted` and `closed`. Clients replace their view on each message and reconnect only if the stream ended without a final message.
 
 File events reference `before_id` and `after_id` checkpoints. Their paths are workspace-relative. The server derives all recovery inputs from the recorded change. Plans expire after two minutes. Execution reacquires the store lock, checks the original directory identity, verifies that the workspace remains idle and compares the current file with its preview state. Content diffs are omitted for binary data and versions above 128 KiB. A verified dashboard undo appends a `restored` event. Use CLI `history` to inspect the recovery journal after an interruption.
 

@@ -77,12 +77,18 @@ def parser():
                      help="private storage outside the workspace")
     cli.add_argument("--port", type=int, default=8765, help="local service port (default 8765)")
     commands = cli.add_subparsers(dest="command", required=True)
-    commands.add_parser("serve", help="run the local session service")
+    service = commands.add_parser("serve", help="run the local session service")
+    service.add_argument("--allow-workspace", action="append", type=Path, default=[],
+                         help="allow dashboard agent launches in this trusted directory (repeatable)")
+    service.add_argument("--agent-path", action="append", default=[], metavar="NAME=PATH",
+                         help="set an absolute executable for codex, claude or gemini (repeatable)")
     mcp = commands.add_parser("mcp", help="run a read-only MCP server for this workspace on stdio")
     mcp.add_argument("--include-diffs", action="store_true",
                      help="allow file contents in reverse diffs sent to the MCP client")
     commands.add_parser("dashboard", help="print a single-use link for this browser session")
     run = commands.add_parser("run", help="launch a batch command through the service")
+    run.add_argument("--show-output", action="store_true",
+                     help="share recent stdout and stderr with all connected dashboards in memory")
     run.add_argument("argv", nargs=argparse.REMAINDER, help="-- PROGRAM [ARG ...]")
     listing = commands.add_parser("sessions", help="list controlled sessions as JSON")
     events = commands.add_parser("events", help="read session activity as JSON")
@@ -123,7 +129,8 @@ def request(args):
         if not argv:
             raise Refused("Expected run -- PROGRAM [ARG ...]")
         method, path = "POST", "/api/sessions"
-        body = json.dumps({"workspace": str(args.workspace.resolve()), "argv": argv})
+        body = json.dumps({"workspace": str(args.workspace.resolve()), "argv": argv,
+                           "capture_output": args.show_output})
         headers["Content-Type"] = "application/json"
     elif args.command == "stop":
         method, path = "POST", f"/api/sessions/{args.id}/stop?force={int(args.force)}"
@@ -161,7 +168,7 @@ def main():
         except ModuleNotFoundError as exc:
             raise Refused("Install the service dependencies from requirements.txt") from exc
         try:
-            serve(args.data_dir, args.port)
+            serve(args.data_dir, args.port, args.allow_workspace, args.agent_path)
         except KeyboardInterrupt:
             return
         return

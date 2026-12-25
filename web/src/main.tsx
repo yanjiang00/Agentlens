@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, Boxes, ChevronRight, CircleCheck, CircleHelp, Clock3, Cpu, Database,
-  FileDiff, Folder, HardDrive, History, Layers, Menu, Play, ShieldCheck, Square, Terminal, X } from 'lucide-react'
+  FileDiff, Folder, HardDrive, History, Layers, Menu, Play, Plus, ShieldCheck, Square, Terminal, X } from 'lucide-react'
 import { api, clock, connect, follow, newest, state, timestamp, type Activity, type Session, type Summary } from './api'
 import { Dialog } from './dialogs'
+import { AgentChoices, Launcher, type Catalog } from './launcher'
 import { Pager, Timeline } from './activity'
 import './styles.css'
 
@@ -16,6 +17,8 @@ function Brand() {
 
 function Help() {
   return <>
+    <p>Choose <strong>New session</strong> to review local agents and approved workspaces.
+      An exit code of zero only indicates that the process exited normally. Check the file changes.</p>
     <p>Run a trusted batch command from the project directory through AgentLens.</p>
     <code>python3 -m agentlens --workspace /path/to/project run -- PROGRAM ARG</code>
     <p>Or use <strong>Run demo</strong> to watch a mock agent edit a new temporary project. No model or account is needed.</p>
@@ -158,8 +161,15 @@ function Dashboard() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [help, setHelp] = useState(false)
+  const [catalog, setCatalog] = useState<Catalog>()
+  const [launch, setLaunch] = useState<string>()
   const [menu, setMenu] = useState(false)
   const id = selection || rows?.[0]?.id || 0
+  useEffect(() => {
+    if (online && !catalog) {
+      api<Catalog>('agents').then(setCatalog).catch(err => setError(err.message))
+    }
+  }, [online, catalog])
   useEffect(() => {
     let cancelled = false
     async function update() {
@@ -202,19 +212,36 @@ function Dashboard() {
         <button className="icon mobile" aria-label="Open sessions" onClick={() => setMenu(true)}><Menu /></button>
         <div className="crumb">Sessions {id > 0 && <><ChevronRight /><strong>Session #{id}</strong></>}</div>
         <button className="icon" aria-label="Help" onClick={() => setHelp(true)}><CircleHelp /></button>
-        {demo}
+        {id > 0 && <button className="demo" disabled={busy || !online} onClick={run}><Play />Run demo</button>}
+        <button className="primary" disabled={busy || !online || !catalog} onClick={() => setLaunch('')}>
+          <Plus />New session</button>
       </header>
       <main>
         {error && <p className="warning">{error}</p>}
         {!online && <p role="status">Connecting to the local service…</p>}
-        {id > 0 ? <SessionView key={id} id={id} /> : rows && <div className="intro">
-          <div className="art"><Boxes /><ArrowRight /><FileDiff /><ArrowRight /><CircleCheck /></div>
-          <h1>Review your first session</h1>
-          <p>Watch a mock agent edit a temporary project. Compare file versions and undo a change.</p>
-          {demo}<small>No AI account or API key required.</small>
-        </div>}
+        {id > 0 ? <SessionView key={id} id={id} /> : rows && <>
+          {catalog && <div className="panel agents">
+            <h3><Terminal />Local agents</h3>
+            <AgentChoices catalog={catalog} choose={setLaunch} busy={busy || !online} />
+            <small>{catalog.workspaces.length ? 'Select an agent to start a session. Login status is unchecked.' :
+              'Choose New session for instructions on adding a CLI or approving a workspace.'}</small>
+          </div>}
+          <div className="intro">
+            <div className="art"><Boxes /><ArrowRight /><FileDiff /><ArrowRight /><CircleCheck /></div>
+            <h1>Review your first session</h1>
+            <p>Watch a mock agent edit a temporary project. Compare file versions and undo a change.</p>
+            {demo}<small>No AI account or API key required.</small>
+          </div>
+        </>}
       </main>
     </div>
+    {catalog && launch !== undefined && <Launcher catalog={catalog} initial={launch}
+      close={() => setLaunch(undefined)} started={number => {
+      setLaunch(undefined)
+      setError('')
+      paginate([newest])
+      select(number)
+    }} />}
     {help && <Dialog title="Using AgentLens" close={() => setHelp(false)}><section><Help /></section></Dialog>}
   </div>
 }

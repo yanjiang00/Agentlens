@@ -5,10 +5,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from agentlens import processes, storage, supervisor, workspace
 from agentlens.activity import event_rows, session_rows
+from agentlens.output import MAX_CHARS, MAX_CHUNKS, Output
 from agentlens.recovery import undo
 from agentlens.storage import open_store
 from agentlens.supervisor import Supervisor
@@ -44,6 +46,73 @@ class Sessions(unittest.TestCase):
     def done(self, number):
         wait_for(lambda: self.row(number)["ended"])
         return self.row(number)
+
+    def test_bounded_output_without_browser_and_final_checkpoint(self):
+        number = self.service.start(self.root, command("""
+import os
+for _ in range(256):
+    os.write(1, b'x' * 8192)
+    os.write(2, b'y' * 8192)
+os.write(1, b'last out')
+os.write(2, b'last err')
+open('after', 'w').close()
+raise SystemExit(3)
+"""), capture_output=True)
+        row = self.done(number)
+        self.assertTrue(row["final"])
+        self.assertEqual(row["exit_code"], 3)
+        output = self.service.output(number)
+        data = output.snapshot()
+        self.assertTrue(data["closed"] and data["truncated"])
+        self.assertFalse(data["interrupted"])
+        self.assertIsNone(output.snapshot(data["revision"]))
+        self.assertEqual(sum(len(s) for _, s in data["chunks"]), MAX_CHARS)
+        for channel, suffix in (("stdout", "last out"), ("stderr", "last err")):
+            text = "".join(s for k, s in data["chunks"] if k == channel)
+            self.assertTrue(text.endswith(suffix))
+
+    def test_output_limits_and_recent_session_eviction(self):
+        output = Output()
+        for _ in range(MAX_CHUNKS + 1):
+            output.append("stdout", "a")
+        self.assertEqual(len(output.snapshot()["chunks"]), MAX_CHUNKS)
+        self.assertTrue(output.snapshot()["truncated"])
+        with patch.object(supervisor, "RECENT_SESSIONS", 1):
+            for i in range(2):
+                number = self.service.start(self.root, command(f"print({i})"), capture_output=True)
+                self.done(number)
+                wait_for(lambda: number not in self.service.jobs)
+        self.assertIsNone(self.service.output(1))
+        self.assertEqual(self.service.output(2).snapshot()["chunks"], [("stdout", "1\n")])
+
+    def test_output_finishes_when_writer_keeps_pipe_open(self):
+        streams = []
+        for _ in range(2):
+            reader, writer = os.pipe()
+            self.addCleanup(os.close, writer)
+            streams.append(os.fdopen(reader, "rb"))
+        output = Output()
+        output.start(SimpleNamespace(pid=0, stdout=streams[0], stderr=streams[1]))
+        output.stopping.set()
+        wait_for(lambda: output.snapshot()["closed"], seconds=2)
+        output.finish()
+        self.assertTrue(output.snapshot()["interrupted"])
+        self.assertTrue(all(pipe.closed for pipe in streams))
+
+    def test_output_decoding_and_stop(self):
+        number = self.service.start(self.root, command(r"""
+import os, time
+os.write(1, b'\x1b[32mHello\x1b[0m \xe4')
+time.sleep(.12)
+os.write(1, b'\xb8\xad\xff\x00')
+time.sleep(10)
+"""), capture_output=True)
+        output = self.service.output(number)
+        wait_for(lambda: "中" in "".join(s for _, s in output.snapshot()["chunks"]))
+        self.service.stop(number)
+        self.done(number)
+        self.assertEqual("".join(s for _, s in output.snapshot()["chunks"]), "Hello 中�")
+        self.assertTrue(output.snapshot()["closed"])
 
     def test_rapid_writes_crash_and_undo(self):
         (self.root / "source").write_text("before")
@@ -90,9 +159,10 @@ raise SystemExit(17)
 
         with patch.object(supervisor.threading.Thread, "start", start_or_fail):
             with self.assertRaisesRegex(RuntimeError, "injected"):
-                self.service.start(self.root, command("open('ran','w')"))
+                self.service.start(self.root, command("open('ran','w')"), capture_output=True)
         self.assertFalse((self.root / "ran").exists())
         self.assertEqual(self.row(1)["state"], "failed")
+        self.assertIsNone(self.service.output(1))
 
     def test_periodic_scan_recovers_missed_notification(self):
         with patch.object(supervisor.Hints, "on_any_event", return_value=None), \

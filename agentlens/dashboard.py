@@ -1,5 +1,6 @@
 """Local dashboard routes. Resolve recovery inputs exclusively from stored events."""
 
+import hashlib
 import json
 import secrets
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 from fastapi import HTTPException, Query
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, Field, StrictBool
 
 from .activity import record, session_rows
 from .recovery import apply_undo, changes, prepare_undo
@@ -50,6 +51,18 @@ class Preview(BaseModel):
     event_id: int
 
 
+class LaunchPreview(BaseModel, extra="forbid"):
+    agent: str
+    workspace: str
+    prompt: str = Field(min_length=1, max_length=4000)
+    capture_output: StrictBool = False
+
+
+class LaunchConfirmation(BaseModel, extra="forbid"):
+    confirm: StrictBool
+    prompt: str = Field(min_length=1, max_length=4000)
+
+
 class Confirmation(BaseModel):
     confirm: StrictBool
 
@@ -65,17 +78,24 @@ def mock_session(supervisor):
     script = r'''from pathlib import Path
 from time import sleep
 
+print("Inspecting checkout files…")
 sleep(1)
+print("Updating src/pricing.py")
 Path("src/pricing.py").write_text("def total(price, quantity, discount=0):\n    subtotal = price * quantity\n    return round(subtotal * (1 - discount), 2)\n")
 sleep(1)
+print("Adding tests/test_pricing.py")
 Path("tests/test_pricing.py").write_text("from src.pricing import total\n\ndef test_discount():\n    assert total(10, 2, 0.1) == 18\n")
 sleep(1)
+print("Updating config.json")
 Path("config.json").write_text('{\n  "currency": "USD",\n  "discount": 0.1\n}\n')
 sleep(1)
 Path("draft.txt").unlink()
+print("Removed draft.txt")
 sleep(1)
+print("Finished the demo edits.")
 '''
-    return supervisor.start(project, [sys.executable, "-I", "-S", "-c", script], name="Mock agent")
+    return supervisor.start(project, [sys.executable, "-I", "-S", "-u", "-c", script],
+                            name="Mock agent", capture_output=True)
 
 
 def file_event(db, number):
@@ -89,10 +109,10 @@ def file_event(db, number):
     return row
 
 
-def add_dashboard(app, supervisor, browser_token):
+def add_dashboard(app, supervisor, browser_token, launchers):
     data = supervisor.data
     static = Path(__file__).with_name("static")
-    links, plans = Tickets(), Tickets()
+    links, plans, launches = Tickets(), Tickets(), Tickets()
 
     @app.get("/")
     def index():
@@ -115,6 +135,29 @@ def add_dashboard(app, supervisor, browser_token):
     @app.post("/api/demo", status_code=201)
     def demo():
         return session_rows(data, mock_session(supervisor))[0]
+
+    @app.get("/api/agents")
+    def agents():
+        return launchers.catalog()
+
+    @app.post("/api/launch-plans")
+    def preview_launch(body: LaunchPreview):
+        _, _, name, argv = launchers.prepare(body.agent, body.workspace, body.prompt)
+        # Keep only a digest while the browser reviews the command.
+        digest = hashlib.sha256(body.prompt.encode()).digest()
+        key = launches.issue((body.agent, body.workspace, digest, body.capture_output), time.monotonic() + 60)
+        return {"id": key, "name": name, "root": body.workspace, "argv": argv,
+                "capture_output": body.capture_output}
+
+    @app.post("/api/launch-plans/{key}/execute", status_code=201)
+    def execute_launch(key: str, body: LaunchConfirmation):
+        agent, workspace, digest, capture_output = launches.take(key)
+        if not body.confirm or hashlib.sha256(body.prompt.encode()).digest() != digest:
+            raise Refused("Confirm the exact task from the preview")
+        project, program, name, argv = launchers.prepare(agent, workspace, body.prompt)
+        number = supervisor.start(workspace, argv, name=name, project=project, program=program,
+                                  capture_output=capture_output)
+        return session_rows(data, number)[0]
 
     @app.get("/api/sessions/{number}/summary")
     def summary(number: int, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200)):

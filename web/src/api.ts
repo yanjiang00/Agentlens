@@ -77,18 +77,19 @@ export async function connect() {
   return Boolean(sessionStorage.token)
 }
 
-export function follow(id: number, after: number, refresh: () => void,
-                       status: (connected: boolean) => void) {
+export function subscribe<T>(path: () => string, receive: (message: T) => boolean,
+                             status: (connected: boolean) => void) {
   let socket: WebSocket
   let timer: number
   let closed = false
   function open() {
-    socket = new WebSocket('ws://' + location.host + '/api/events?session_id=' + id +
-      '&after=' + after, ['agentlens', sessionStorage.token])
+    socket = new WebSocket('ws://' + location.host + '/api/' + path(), ['agentlens', sessionStorage.token])
     socket.onopen = () => status(true)
     socket.onmessage = event => {
-      after = JSON.parse(event.data).id
-      refresh()
+      if (!closed && !receive(JSON.parse(event.data))) {
+        closed = true
+        socket.close()
+      }
     }
     socket.onclose = () => {
       if (closed) return
@@ -104,10 +105,19 @@ export function follow(id: number, after: number, refresh: () => void,
   }
 }
 
+export function follow(id: number, after: number, refresh: () => void,
+                       status: (connected: boolean) => void) {
+  return subscribe<Activity>(() => 'events?session_id=' + id + '&after=' + after, event => {
+    after = event.id
+    refresh()
+    return true
+  }, status)
+}
+
 export const newest = Number.MAX_SAFE_INTEGER
 export const clock = (raw: string) => new Date(raw.replace(' ', 'T') + 'Z')
 export const timestamp = (raw: string) => clock(raw).toLocaleTimeString('en-GB')
 export function state(row: Session) {
-  if (row.state === 'exited') return row.exit_code === 0 ? 'Completed' : 'Exited'
+  if (row.state === 'exited' && row.name === 'Mock agent' && row.exit_code === 0) return 'Completed'
   return row.state[0].toUpperCase() + row.state.slice(1)
 }

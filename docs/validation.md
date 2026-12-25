@@ -1,5 +1,19 @@
 # Validation record
 
+## M6.2 live output checks
+
+The Linux suite passed 52 tests on each of Python 3.11, 3.12, 3.13 and 3.14. The [session checks](../tests/test_sessions.py) ran a writer producing 4 MiB across stdout and stderr without a browser. They verified bounded retention, the final messages, exit code and final checkpoint. Other cases included split UTF-8, invalid bytes, pipe writers that stay open, process termination and buffer eviction.
+
+The [API checks](../tests/test_api.py) covered authentication, Origin rejection, reconnecting mid-run, default privacy and a service restart. The [Chromium test](../tests/dashboard_smoke.py) exercised both streams, reconnection, plain-text rendering of markup, narrow screens and the existing file recovery flow. The [Linux AMD64 Docker check](../tests/docker_smoke.py) verified that recreating the container cleared the output buffer while preserving session history, read-only MCP queries and undo. The fixtures used no model credentials.
+
+## M6.1 dashboard launch checks
+
+On 2026-12-24 the Linux suite passed all 47 tests on each of Python 3.11, 3.12, 3.13 and 3.14. The TypeScript and Vite build, Chromium workflow and local AMD64 Docker smoke test passed. The Docker check covered the default dashboard, persisted history, read-only MCP queries and undo after container recreation.
+
+The [launcher tests](../tests/test_launchers.py) and [HTTP tests](../tests/test_api.py) use disposable executables and projects. They cover default denial, fixed profiles, explicit paths, task validation, expiry, changed confirmations, replay rejection, directory replacement, executable replacement, file history and recovery. The [Chromium test](../tests/dashboard_smoke.py) uses a temporary PATH with two shell fixtures. It selects a specific agent and the second of two workspaces, reviews the command on a narrow screen, goes back, launches on desktop and opens the new file's undo preview.
+
+The local Codex and Claude Code help screens listed the options used by their profiles. Gemini CLI was absent from the service PATH. None of these checks submitted a live task to a model. The M4 checks below used different invocations and do not establish end-to-end provider compatibility for these dashboard profiles.
+
 ## M5 read-only MCP checks
 
 On 2026-12-24 the local Linux suite passed 42 tests on each of Python 3.11, 3.12, 3.13 and 3.14. Six [MCP tests](../tests/test_mcp.py) cover stdio discovery, scoped queries, pagination, preview privacy, invalid inputs, stale workspaces and storage write protection. The official Python client and server used SDK 2.4.1.
@@ -36,7 +50,7 @@ codex exec --ephemeral --ignore-user-config --no-read-memories --no-subagents \
 | Recovery | The fixture confirmed only the expected reverse diff. The restored bytes matched the original including the trailing newline. |
 | Write failure | The output path was changed to `locked/note.txt` with directory mode 0500 and file mode 0400. The CLI returned 1 and the file remained unchanged. No file event was recorded for it. |
 
-All three sessions retained healthy file observation. A process failure and a failed checkpoint are separate outcomes. Standard output and standard error are discarded by the supervisor. The read-only test checks the exit code, permissions and resulting bytes. It does not inspect the provider's error text. This exercise covers the CLI's own final-message writer. It leaves autonomous edits, authentication renewal, interactive prompts, long-running tool use and other versions unverified.
+All three sessions retained healthy file observation. A process failure and a failed checkpoint are separate outcomes. The supervisor discarded stdout and stderr for these checks. The read-only test checks the exit code, permissions and resulting bytes. It does not inspect the provider's error text. This exercise covers the CLI's own final-message writer. It leaves autonomous edits, authentication renewal, interactive prompts, long-running tool use and other versions unverified.
 
 ## Gemini CLI offline replay
 
@@ -49,7 +63,7 @@ On 2026-12-23 the [offline fixture](../scripts/validate_gemini.py) ran the offic
 | Undo and later edit | The fixture checked the reverse diff, confirmed the restore and verified the exact original bytes. A subsequent manual edit caused a conflict and survived unchanged. |
 | Read-only file and directory | The tool returned `permission_denied`, yet the CLI exited with 0. Both checkpoints contained the original bytes and the timeline showed no modification. |
 
-All three sessions retained healthy observation. A successful process exit does not prove that every tool succeeded. The test captures only synthetic CLI events in a temporary directory outside the watched project, using an exec wrapper that preserves the process ID. The normal AgentLens service discards command output. It does not expose these tool results in the dashboard.
+All three sessions retained healthy observation. A successful process exit does not prove that every tool succeeded. The test captures only synthetic CLI events in a temporary directory outside the watched project, using an exec wrapper that preserves the process ID. Output sharing was disabled for this replay.
 
 To reproduce on Linux, use Docker and a compatible Linux Node.js executable on the same architecture as the image. From the repository root, build the local image and install the pinned CLI in a fresh temporary directory. Only setup requires network access.
 

@@ -1,6 +1,6 @@
 # Development roadmap
 
-The [M5 technical preview](mcp.md) includes a read-only stdio server and builds on the [M4 release checks](validation.md). Publication remains pending. M6 is planned.
+The [M6.2 technical preview](../README.md#watch-live-output) adds optional live output to dashboard launches and CLI sessions. The [M5 server](mcp.md) remains read-only. Publication remains pending.
 
 The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains in M6.
 
@@ -54,13 +54,27 @@ Select one CLI already installed and authenticated by the user, and validate its
 
 Acceptance: all product-scope acceptance scenarios pass; the mock workflow makes no model-service calls; evidence for one real CLI integration is reproducible. Remain a technical preview if any condition is missing.
 
-## M5: Add a read-only MCP server (current preview)
+## M5: Add a read-only MCP server
 
 Deliver tools for session queries, file changes, history, and recovery previews. Support local stdio first.
 
 Acceptance: use the official Inspector CLI and automated clients to validate tool discovery, calls, errors, and access boundaries without a language model. Agents cannot confirm or execute recovery through these tools.
 
 ## M6: Expand incrementally
+
+### M6.1: Launch agents from the dashboard
+
+Discover local Codex, Claude Code and Gemini CLI executables without invoking them. Allow the service owner to supply trusted executable paths and project directories. Review the exact command, confirm once, then open the monitored session.
+
+Acceptance requires offline fixtures for discovery, launch restrictions, workspace identity, confirmation, file history and recovery. Live compatibility for each CLI remains a separate validation task.
+
+### M6.2: View live process output (current preview)
+
+Offer per-session capture of stdout and stderr. Keep a bounded, in-memory buffer and show plain text over an authenticated WebSocket. Users can inspect the most recent output after reconnecting.
+
+Acceptance covers default privacy, interrupted streams, slow or absent viewers, large writes, invalid UTF-8, browser reconnection and clearing output on restart while preserving checkpoint history. Interactive input and persistent transcripts remain out of scope.
+
+### Remaining work
 
 | Priority | Extension | Evidence needed before starting |
 | --- | --- | --- |

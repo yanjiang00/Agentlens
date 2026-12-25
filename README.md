@@ -2,7 +2,7 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M5 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
+**M6.2 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
 
 Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm undo in the local dashboard or terminal. A [read-only MCP server](docs/mcp.md) lets a local client inspect one workspace. No model key or AI account is required.
 
@@ -29,10 +29,55 @@ python3 -m agentlens dashboard
 Open the link once within 60 seconds. Keep it private. Refreshing the tab preserves access. After restarting the service, request a new link to view the same history.
 
 1. Select **Run demo**. A mock agent changes four files in a new temporary project over about five seconds.
-2. Check **Activity** for the timeline and **Exclusions** for paths outside the latest checkpoint.
+2. Check **Output** for the mock agent's progress, **Activity** for the timeline and **Exclusions** for paths outside the latest checkpoint.
 3. After the process exits, open **File changes** and select **View diff** on `draft.txt`. Choose **Preview undo**, check the full path and reverse diff, then select **Restore file**. The activity feed records the verified result.
 
-The web demo leaves its temporary directory in place for recovery until you or the OS remove it. Historical diffs remain readable from the store. Undo needs the original workspace. Launch your own trusted commands with the [CLI](#run-a-controlled-session). The browser can start only the built-in demo.
+The web demo leaves its temporary directory in place for recovery until you or the OS remove it. Historical diffs remain readable from the store. Undo needs the original workspace. By default the browser can start only the demo. You can also launch trusted commands with the [CLI](#run-a-controlled-session).
+
+## Launch a local agent
+
+Select **New session** to see which CLIs the service found. Detection checks executable paths at startup without running the tools or checking login. For a CLI installed on your host, use the native Linux service. The Docker image only sees programs installed inside the container.
+
+To enable launches, start the service with a trusted project directory. Wait for active sessions to finish if you need to restart it. Use a disposable project for the first run.
+
+```sh
+.venv/bin/python -m agentlens serve --allow-workspace /absolute/path/to/project
+```
+
+Repeat `--allow-workspace` to offer more projects. To use a trusted installation outside the service's PATH, append e.g. `--agent-path gemini=/absolute/path/to/gemini`. Restart after installing or updating a CLI. Run `python3 -m agentlens dashboard` in another terminal for a new link.
+
+1. Select an agent and workspace, then enter a task. Keep secrets out of the task. It is visible in process arguments and the agent may send it to a provider.
+2. Select **Review launch**. Check the directory and every argument. Select **Start session** within 60 seconds to confirm.
+3. Inspect **File changes**, the exit code and any [live output](#watch-live-output) you enabled. A zero exit code alone cannot establish that the agent completed the task.
+
+| Profile | Fixed arguments before the single task argument |
+| --- | --- |
+| Codex | `exec --ephemeral --sandbox workspace-write` |
+| Claude Code | `--no-session-persistence -p` |
+| Gemini CLI | `-p` |
+
+**Only grant access to trusted users and projects.** Every connected dashboard can submit tasks to available agents in approved directories until the service stops. Restart without grants to disable launches. These directories determine where commands start and what AgentLens observes. Agents inherit the service environment, permissions and existing account access. They may use paid quota or act outside the project. File recovery cannot reverse external actions.
+
+These are experimental non-interactive profiles. CLI versions, sign-in and tool permission settings affect results. See the [validation record](docs/validation.md) for what has been tested.
+
+## Watch live output
+
+The demo shares its progress automatically. For a real session, check **Show live output** before reviewing the launch or pass `--show-output` after `run` in the CLI. This example needs a running service and uses a temporary project.
+
+```sh
+project=$(mktemp -d)
+python3 -m agentlens --workspace "$project" run --show-output -- python3 -u -c '
+import sys, time
+print("Starting a local check")
+time.sleep(2)
+print("Sample warning", file=sys.stderr)'
+```
+
+Open the session's **Output** tab. Standard error appears in amber. Scroll up to pause automatic scrolling or select **Follow latest** to resume. Programs can buffer their own output. The view is read-only and cannot answer interactive prompts.
+
+**Output can contain credentials and prompts.** Sharing is off by default for real sessions. When enabled, every authorized dashboard can read the text without secret redaction. AgentLens keeps up to 65,536 characters or 512 chunks per session, whichever limit comes first. The service retains active streams and the last eight completed captures in memory. Restarting clears the service buffers. Files written by an agent may separately enter checkpoint history.
+
+![AgentLens Output tab showing the mock agent's progress](docs/output.png)
 
 ## Try it in a temporary workspace
 
@@ -90,9 +135,9 @@ python3 -m agentlens --workspace "$project" undo 1 3 note.txt
 ```
 
 - To stop a running session, use `python3 -m agentlens stop 1`. If it still runs after three seconds, you can explicitly request `stop 1 --force`. The service never escalates automatically.
-- Commands inherit the service's environment and run without interactive input. Output is discarded. Launch only trusted commands. A process that creates a new OS session may escape tracking.
+- Commands inherit the service's environment and run without interactive input. Output is discarded unless enabled for the session. Launch only trusted commands. A process that creates a new OS session may escape tracking.
 - Use the same data directory for every command. Each store rejects overlapping active workspaces and blocks in-place undo while a session is active or unverified. Separate stores cannot coordinate these checks.
-- Stop managed commands before closing the service with Ctrl+C. Closing the service leaves running processes alone. On restart, `sessions` checks for survivors and marks interrupted runs. Commands are never replayed.
+- Stop managed commands before closing the service with Ctrl+C. The service sends no termination signal on shutdown, but closing a captured output pipe can interrupt a writer. On restart, `sessions` checks for survivors and marks interrupted runs. Commands are never replayed.
 - A `degraded` session has a gap in protection. Inspect `detail` and the event history. If `final` is null, the service has no verified end checkpoint.
 
 The service binds to loopback on port 8765. Use `--port` before the subcommand in both terminals to change it. See the [API and event feed](docs/architecture.md#5-local-api) for access and pagination.

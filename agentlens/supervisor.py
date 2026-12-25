@@ -14,6 +14,7 @@ from watchdog.observers import Observer
 
 from . import processes
 from .activity import publish, record, session_rows, update
+from .output import Output, RECENT_SESSIONS
 from .storage import database, open_store, prepare_data
 from .workspace import Refused
 
@@ -55,6 +56,7 @@ class Supervisor:
         self.data = Path(data).expanduser().resolve()
         self.lock = threading.RLock()
         self.jobs = {}
+        self.recent_output = {}
         self.closing = threading.Event()
 
     def __enter__(self):
@@ -76,6 +78,7 @@ class Supervisor:
             threads = [job.thread for job in self.jobs.values()]
         for thread in threads:
             thread.join()
+        self.recent_output.clear()
         os.close(self.guard)
 
     def reconcile(self):
@@ -102,9 +105,16 @@ class Supervisor:
                     else:
                         finish(db, number, "interrupted")
 
-    def start(self, workspace, argv, *, name=None):
+    def output(self, number):
+        with self.lock:
+            job = self.jobs.get(number)
+            return job.output if job else self.recent_output.get(number)
+
+    def start(self, workspace, argv, *, name=None, project=None, program=None, capture_output=False):
         self.reconcile()
         with open_store(workspace, self.data, wait=True) as (root, store):
+            if project:
+                project.check(store.root_path, root)
             store.require_idle()
             db = store.db
             with self.lock:
@@ -119,7 +129,7 @@ class Supervisor:
                 job = Job(self, number, store)
                 self.jobs[number] = job
                 try:
-                    job.start(root, store, argv)
+                    job.start(root, store, argv, program, capture_output)
                 except Exception:
                     job.cleanup()
                     self.jobs.pop(number, None)
@@ -158,14 +168,20 @@ class Job:
         self.process = self.birth = self.stop_at = None
         self.identity = None
         self.last_warning = None
+        self.output = None
 
-    def start(self, root, store, argv):
+    def start(self, root, store, argv, program, capture_output):
         self.observer.schedule(self.hints, self.path, recursive=True)
         self.observer.start()
         self.previous = store.capture(
             root, publish=lambda db, cp: publish(db, self.number, None, cp, "baseline"),
         )
-        self.process = processes.launch(root, argv)
+        if program:
+            program.check()
+        self.process = processes.launch(root, argv, capture_output=capture_output)
+        if capture_output:
+            self.output = Output()
+            self.output.start(self.process)
         self.birth = psutil.Process(self.process.pid).create_time()
         self.identity = (processes.boot_id(), processes.start_ticks(self.process.pid))
         with store.db as db:
@@ -189,6 +205,8 @@ class Job:
         if self.process and not self.thread.is_alive() and not self.process.stdin.closed:
             self.process.stdin.close()
             self.process.wait()
+        if self.output:
+            self.output.finish()
 
     def degrade(self, message):
         if self.last_warning != message:
@@ -225,6 +243,11 @@ class Job:
         finally:
             self.cleanup()
             with self.owner.lock:
+                if self.output:
+                    recent = self.owner.recent_output
+                    recent[self.number] = self.output
+                    if len(recent) > RECENT_SESSIONS:
+                        recent.pop(next(iter(recent)))
                 self.owner.jobs.pop(self.number, None)
 
     def observe(self):
@@ -263,6 +286,8 @@ class Job:
         self.observer.join()
         if self.hints.lost.is_set():
             self.degrade("File events lost before final scan")
+        if self.output:
+            self.output.finish()
         self.capture(final=True)
         with self.owner.lock, database(self.data) as db:
             state = "exited" if code == 0 or self.stop_at else "failed"
