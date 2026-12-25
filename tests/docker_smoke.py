@@ -64,14 +64,32 @@ for item in packages:
                 "assets = re.findall(r'/assets/[^\\\"]+', html); assert assets; "
                 "assert all(u.urlopen(base + path).status == 200 for path in assets)")
         execute("python", "-I", "-c", "open('note.txt','w').write('original')")
-        session = json.loads(cli("run", "--show-output", "--", "python", "-I", "-c",
-                                 "open('note.txt','w').write('edited'); print('edit done')"))
+        session = json.loads(cli("run", "--show-output", "--", "python", "-I", "-c", """
+import asyncio
+import time
+from mcp import Client, StdioServerParameters
+
+async def check_proxy():
+    params = StdioServerParameters(command="agentlens", args=["proxy", "--", "agentlens", "mcp"])
+    async with Client(params, read_timeout_seconds=15) as client:
+        result = await client.call_tool("list_agents", {})
+        assert not result.is_error
+
+time.sleep(2)
+asyncio.run(check_proxy())
+open('note.txt','w').write('edited')
+print('edit done')
+"""))
+        assert json.loads(cli("pause", str(session["id"])))["state"] == "paused"
+        assert json.loads(cli("resume", str(session["id"])))["state"] == "running"
         deadline = time.monotonic() + 30
         while not session["ended"] and time.monotonic() < deadline:
             time.sleep(0.3)
             session, = json.loads(cli("sessions"))
         assert session["exit_code"] == 0 and session["protection"] == "healthy", session
         events = json.loads(cli("events", str(session["id"])))
+        call, = [e["tool_call"] for e in events if e["kind"] == "mcp_call"]
+        assert call["tool"] == "list_agents" and call["status"] == "success", call
         assert any(e["kind"] == "modified" and e["path"] == "note.txt" for e in events)
         pair = str(session["baseline"]), str(session["final"]), "note.txt"
         assert "+edited" in cli("diff", *pair)

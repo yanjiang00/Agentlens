@@ -1,6 +1,6 @@
 # Development roadmap
 
-The [M6.2 technical preview](../README.md#watch-live-output) adds optional live output to dashboard launches and CLI sessions. The [M5 server](mcp.md) remains read-only. Publication remains pending.
+The [M6.4 technical preview](../README.md#find-local-processes-and-pause-a-session) adds read-only process discovery and pause controls for verified sessions. The [M5 server](mcp.md) remains read-only. Publication remains pending.
 
 The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains in M6.
 
@@ -68,19 +68,31 @@ Discover local Codex, Claude Code and Gemini CLI executables without invoking th
 
 Acceptance requires offline fixtures for discovery, launch restrictions, workspace identity, confirmation, file history and recovery. Live compatibility for each CLI remains a separate validation task.
 
-### M6.2: View live process output (current preview)
+### M6.2: View live process output
 
 Offer per-session capture of stdout and stderr. Keep a bounded, in-memory buffer and show plain text over an authenticated WebSocket. Users can inspect the most recent output after reconnecting.
 
 Acceptance covers default privacy, interrupted streams, slow or absent viewers, large writes, invalid UTF-8, browser reconnection and clearing output on restart while preserving checkpoint history. Interactive input and persistent transcripts remain out of scope.
+
+### M6.3: Observe local MCP tools
+
+Wrap a trusted stdio command, associate metadata with its controlled session, and show observed results and duration in the dashboard. Retain the original client and server negotiation. Keep payloads outside the proxy journal.
+
+Acceptance covers the [protocol matrix](mcp-proxy.md#protocol-coverage), SDK interoperability, concurrent calls, cancellation, timeouts, tool errors, transport failures, browser history and container operation.
+
+### M6.4: Discover external processes and pause controlled sessions (current preview)
+
+Show read-only local CLI matches, separate them from managed sessions and expose pause and resume through the CLI and dashboard. Keep file observation active while a controlled session is paused.
+
+Acceptance covers identity checks, pre-existing stops, child processes, unstable membership, rollback, external resumption, guard loss, service interruption and stopping a paused session.
 
 ### Remaining work
 
 | Priority | Extension | Evidence needed before starting |
 | --- | --- | --- |
 | 1 | More real CLIs and interactive terminal adapters | Actual user scenarios and compatibility tests for each tool |
-| 2 | MCP stdio proxy | An explicit protocol support matrix and error, cancellation, and concurrency tests |
-| 3 | Process discovery and suspend/resume | Verified process identity and descendant-control behavior on each platform |
+| 2 | Additional MCP transports | A tested authentication, lifecycle and compatibility matrix for each transport |
+| 3 | Expand process discovery | Reliable evidence for interpreter-based installations without retaining arguments |
 | 4 | macOS and Windows | Platform CI covering paths, file replacement, locking, permissions, and process control |
 | 5 | Per-task Git worktrees and conflict assistance | A demonstrated need for concurrent work on one project, with explicit merge and cleanup workflows |
 | 6 | Rule-based alerts, retention, and safe cleanup | Real activity samples, storage-growth measurements, and false-positive metrics |

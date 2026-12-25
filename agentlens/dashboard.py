@@ -170,13 +170,14 @@ def add_dashboard(app, supervisor, browser_token, launchers):
                 raise HTTPException(404, "Session not found")
             latest, raw = row
             skipped = sorted(json.loads(raw or "{}").items())
-            files, points = db.execute(
+            files, points, calls = db.execute(
                 "SELECT COUNT(DISTINCT CASE WHEN kind IN ('created','modified','deleted') "
                 "THEN path END), COUNT(DISTINCT CASE WHEN kind IN ('baseline','observed','final') "
-                "THEN after_id END) FROM events WHERE session_id=?", (number,),
+                "THEN after_id END), CASE WHEN SUM(kind='mcp_connected') > 0 "
+                "THEN SUM(kind='mcp_call') END FROM events WHERE session_id=?", (number,),
             ).fetchone()
             return {"files": files, "points": points, "latest": latest, "excluded": len(skipped),
-                    "skipped": skipped[offset:offset + limit]}
+                    "tool_calls": calls, "skipped": skipped[offset:offset + limit]}
 
     @app.get("/api/events/{number}/diff")
     def diff(number: int):

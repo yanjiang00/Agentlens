@@ -1,5 +1,6 @@
 import errno
 import os
+import signal
 import sys
 import tempfile
 import time
@@ -216,6 +217,94 @@ time.sleep(6)
         self.service.stop(second)
         self.done(first)
         self.done(second)
+
+    def test_pause_resume_children_and_keep_history_locked(self):
+        number = self.service.start(self.root, command("""
+import os, time
+from pathlib import Path
+name = "child" if os.fork() == 0 else "parent"
+Path(name).touch()
+until = time.monotonic() + 10
+while not Path("go").exists() and time.monotonic() < until:
+    time.sleep(.02)
+Path(name + "-done").touch()
+"""))
+        wait_for(lambda: (self.root / "child").exists() and self.row(number)["children"] == 1)
+        self.service.pause(number)
+        self.assertEqual(self.row(number)["state"], "paused")
+        with self.assertRaises(Refused):
+            self.service.pause(number)
+        with self.assertRaises(Refused):
+            self.service.start(self.root, command("pass"))
+        (self.root / "go").touch()
+        wait_for(lambda: any(e["path"] == "go" for e in event_rows(self.data, number, 0, 100)))
+        self.assertFalse(list(self.root.glob("*-done")))
+        self.service.resume(number)
+        row = self.done(number)
+        self.assertTrue(row["final"])
+        self.assertEqual(len(list(self.root.glob("*-done"))), 2)
+        events = event_rows(self.data, number, 0, 100)
+        self.assertEqual([e["kind"] for e in events if e["kind"] in ("paused", "resumed")],
+                         ["paused", "resumed"])
+        with self.assertRaises(Refused):
+            self.service.resume(number)
+
+    def test_stop_while_paused_and_duplicate_controls(self):
+        number = self.service.start(self.root, command("import time; time.sleep(8)"))
+        with self.assertRaises(Refused):
+            self.service.resume(number)
+        self.service.pause(number)
+        self.service.stop(number)
+        with self.assertRaises(Refused):
+            self.service.pause(number)
+        row = self.done(number)
+        self.assertEqual(row["exit_code"], -signal.SIGTERM)
+        self.assertTrue(row["final"])
+
+    def test_refuse_external_stop_and_mismatched_leader(self):
+        number = self.service.start(self.root, command("import time; time.sleep(8)"))
+        job = self.service.jobs[number]
+        pid = job.process.pid
+        process = processes.psutil.Process(pid)
+        with self.assertRaisesRegex(Refused, "identity"):
+            processes.Pause(pid, job.birth, (job.identity[0], job.identity[1] + 1))
+        process.suspend()
+        try:
+            wait_for(lambda: process.status() == "stopped")
+            with self.assertRaisesRegex(Refused, "already stopped"):
+                self.service.pause(number)
+            self.assertEqual(process.status(), "stopped")
+            self.assertEqual(self.row(number)["state"], "running")
+        finally:
+            process.resume()
+            self.service.stop(number)
+            self.done(number)
+
+    def test_guard_loss_and_external_resume(self):
+        number = self.service.start(self.root, command("import time; time.sleep(12)"))
+        job = self.service.jobs[number]
+        process = processes.psutil.Process(job.process.pid)
+        self.service.pause(number)
+        job.pause.guard.kill()
+        wait_for(lambda: self.row(number)["state"] == "running")
+        self.assertNotEqual(process.status(), "stopped")
+        self.service.pause(number)
+        process.resume()
+        wait_for(lambda: self.row(number)["state"] == "running")
+        self.service.stop(number)
+        self.done(number)
+        events = event_rows(self.data, number, 0, 100)
+        self.assertEqual(sum(e["kind"] == "pause_interrupted" for e in events), 2)
+
+    def test_unstable_group_rolls_back_pause(self):
+        number = self.service.start(self.root, command("import time; time.sleep(8)"))
+        with patch.object(processes.Pause, "verified", return_value=False), self.assertRaises(Refused):
+            self.service.pause(number)
+        self.assertEqual(self.row(number)["state"], "running")
+        process = processes.psutil.Process(self.row(number)["pid"])
+        self.assertNotEqual(process.status(), "stopped")
+        self.service.stop(number)
+        self.done(number)
 
     def test_surviving_child_is_monitored_until_last_write(self):
         number = self.service.start(self.root, command("""

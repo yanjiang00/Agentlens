@@ -23,11 +23,13 @@ export type Activity = {
   after_id: number | null
   detail: string | null
   created: string
+  tool_call?: {server: string, tool: string, status: string, duration_ms: number}
 }
 
 export type Summary = {
   files: number
   points: number
+  tool_calls: number | null
   latest: number | null
   excluded: number
   skipped: [string, string][]

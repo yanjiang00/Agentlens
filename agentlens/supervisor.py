@@ -139,16 +139,49 @@ class Supervisor:
                     raise
             return number
 
+    def controlled(self, number):
+        job = self.jobs.get(number)
+        if self.closing.is_set() or job is None or job.process is None or job.birth is None:
+            raise Refused("No controlled process for this session")
+        return job
+
+    def pause(self, number):
+        with self.lock:
+            job = self.controlled(number)
+            if job.pause or job.stop_at or job.process.poll() is not None:
+                raise Refused("Only a running session can be paused")
+            try:
+                job.pause = processes.Pause(job.process.pid, job.birth, job.identity)
+            except (OSError, psutil.Error) as exc:
+                raise Refused("Pause failed. Check process identity, permissions and Linux pidfd support") from exc
+            try:
+                with database(self.data) as db:
+                    update(db, number, state="paused")
+                    record(db, number, "paused")
+            except BaseException:
+                job.release_pause()
+                raise
+
+    def resume(self, number):
+        with self.lock:
+            job = self.controlled(number)
+            if not job.pause:
+                raise Refused("Only a session paused by AgentLens can be resumed")
+            job.release_pause()
+            with database(self.data) as db:
+                update(db, number, state="running")
+                record(db, number, "resumed")
+
     def stop(self, number, force=False):
         with self.lock:
-            job = self.jobs.get(number)
-            if job is None or job.process is None or job.birth is None:
-                raise Refused("No controlled process for this session")
+            job = self.controlled(number)
             if force and (not job.stop_at or time.monotonic() - job.stop_at < STOP_GRACE):
                 raise Refused(f"Request a graceful stop and wait {STOP_GRACE} seconds first")
             pid = job.process.pid
             targets = processes.members(pid, job.birth, job.identity)
             processes.send_stop(targets, pid, force)
+            # A stopped process cannot handle the pending SIGTERM until resumed.
+            job.release_pause()
             job.stop_at = job.stop_at or time.monotonic()
             with database(self.data) as db:
                 update(db, number, state="stopping")
@@ -169,6 +202,14 @@ class Job:
         self.identity = None
         self.last_warning = None
         self.output = None
+        self.pause = None
+
+    def release_pause(self):
+        if self.pause:
+            try:
+                self.pause.release()
+            finally:
+                self.pause = None
 
     def start(self, root, store, argv, program, capture_output):
         self.observer.schedule(self.hints, self.path, recursive=True)
@@ -241,6 +282,11 @@ class Job:
                 warn(db, self.number, "Monitor interrupted. Verify the process and workspace.")
                 update(db, self.number, state="unknown")
         finally:
+            with self.owner.lock:
+                try:
+                    self.release_pause()
+                except OSError:
+                    LOG.exception("Could not release paused session %s", self.number)
             self.cleanup()
             with self.owner.lock:
                 if self.output:
@@ -257,7 +303,16 @@ class Job:
         orphaned = False
         while not self.owner.closing.is_set():
             code = self.process.poll()
+            pause = self.pause
             group = processes.members(leader, self.birth, self.identity)
+            if pause:
+                with self.owner.lock:
+                    if self.pause is pause and not pause.verified(group):
+                        self.release_pause()
+                        with database(self.data) as db:
+                            update(db, self.number, state="running")
+                            record(db, self.number, "pause_interrupted",
+                                   detail="The paused process set changed. Remaining members were released.")
             if code is not None and not group:
                 break
             if code is not None and not orphaned:

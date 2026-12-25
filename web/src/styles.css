@@ -77,7 +77,13 @@ aside small, .sessions p { font-size: 11.5px; color: #a5b1cd; font-weight: 430 }
 .service small { display: flex; align-items: center; gap: 6px; margin-top: 3px }
 i { display: inline-block; flex: none; border-radius: 50%; width: 7px; height: 7px; background: #9daac1 }
 i.running { background: #21bf8d }
-i.failed,i.interrupted,i.stopping,i.unknown { background: #f59956 }
+i.failed,i.interrupted,i.stopping,i.unknown,i.paused { background: #f59956 }
+.controls { display: flex; gap: 8px; flex-shrink: 0 }
+.process { display: grid; align-items: center; grid-template-columns: minmax(0,2fr) 1fr 1fr 1fr;
+  justify-items: start; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums }
+.process small { display: block; color: var(--muted); margin-top: 3px }
+.processes .note { padding: 14px 0 0; border-top: 1px solid var(--line) }
+.processes p { color: var(--muted) }
 .top { background: white; border-bottom: 1px solid var(--line); padding: 0 36px; height: 72px; gap: 16px }
 .top button.primary svg { width: 15px; height: 15px }
 .crumb { color: var(--muted); font-size: 13px; margin-right: auto }
@@ -90,7 +96,7 @@ h1 { flex-wrap: wrap; gap: 13px }
 .badge { display: inline-flex; gap: 6px; font-size: 12px; font-weight: 550; background: #edf1f8; padding: 4px 9px; border-radius: 6px; letter-spacing: 0; text-transform: capitalize }
 .badge.exited,.badge.running { color: #0a7657; background: #e1f6ee; border-radius: 15px }
 .badge.exited i { background: #15976e }
-.badge.failed,.badge.unknown,.badge.interrupted { color: #a75116; background: #fff0e6 }
+.badge.failed,.badge.unknown,.badge.interrupted,.badge.paused { color: #a75116; background: #fff0e6 }
 .path,.meta,.muted,.note,.pair,time,.excluded { color: var(--muted) }
 .path { margin-top: 9px; overflow-wrap: anywhere; font-size: 13px }
 .meta { flex-wrap: wrap; margin: 18px 0 25px; gap: 10px 24px; font-size: 12px }
@@ -122,7 +128,7 @@ h1 { flex-wrap: wrap; gap: 13px }
 .stderr,.output-notice { color: #ffcb82 }
 .output-notice { padding: 8px 20px; font-size: 12px; background: #332c25 }
 .empty h3 { justify-content: center; margin: 8px 0 }
-nav { padding: 0 22px; gap: 28px; border-bottom: 1px solid var(--line) }
+nav { padding: 0 22px; gap: 24px; border-bottom: 1px solid var(--line); overflow-x: auto }
 nav button { border: 0; border-radius: 0; padding: 18px 0; color: var(--muted); white-space: nowrap }
 nav button[aria-pressed=true] { color: var(--accent); box-shadow: inset 0 -2px var(--accent) }
 nav b { border-radius: 5px; min-width: 20px; font-size: 11px; background: #eff1f7; font-weight: 600; padding: 2px 4px }
@@ -141,6 +147,9 @@ nav b { border-radius: 5px; min-width: 20px; font-size: 11px; background: #eff1f
   font-weight: 480;
 }
 .headings { background: #fafbfd; color: var(--muted); font-size: 12px; padding-block: 11px; font-weight: 520 }
+.row.tool { grid-template-columns: minmax(0, 2.4fr) minmax(130px,1.3fr) 1fr 85px 60px }
+.tool .fileicon { background: #f0edff; color: var(--accent) }
+.elapsed { font-size: 13px; font-variant-numeric: tabular-nums }
 .filename { font-weight: 550; overflow-wrap: anywhere; gap: 11px }
 .filename small { display: block; color: var(--muted); font-weight: 410; margin-top: 2px }
 .fileicon { flex: none; display: grid; place-items: center; width: 32px; height: 34px; border-radius: 8px; color: var(--muted); background: #f1f3f9 }
@@ -205,6 +214,7 @@ summary { color: var(--muted); font-size: 13px; cursor: pointer }
 .warning,.success { white-space: pre-wrap; overflow-wrap: anywhere; padding: 13px 15px; border-radius: 9px; font-size: 13px; margin: 12px 0; justify-content: space-between }
 .warning { background: #fff1dd; color: #914715 }
 @media (max-width: 1100px) {
+  .top .browse span { display: none }
   .layout { grid-template-columns: 215px minmax(0,1fr) }
   .row { grid-template-columns: minmax(0, 2fr) 85px 100px 75px 74px; gap: 5px; padding-inline: 14px }
   .metrics > div { padding: 13px }
@@ -219,6 +229,8 @@ summary { color: var(--muted); font-size: 13px; cursor: pointer }
   .top { padding: 0 18px; gap: 8px }
 }
 @media (max-width: 680px) {
+  .title { flex-wrap: wrap }
+  .process { grid-template-columns: 1.4fr 1fr }
   main { padding: 24px 14px }
   .top { height: 60px; padding: 0 11px }
   .crumb { font-size: 12px; gap: 3px }
@@ -238,6 +250,9 @@ summary { color: var(--muted); font-size: 13px; cursor: pointer }
   .row:not(.headings) { grid-template-columns: minmax(0,1fr) auto; gap: 10px }
   .row .pair { display: none }
   .row time { padding-left: 43px }
+  .tool .elapsed { padding-left: 43px }
+  .tool .muted { display: none }
+  .tool time { padding-left: 0 }
   .note { align-items: flex-start; padding: 14px }
   .art { gap: 8px }
   dialog section { padding: 16px }
@@ -252,5 +267,10 @@ summary { color: var(--muted); font-size: 13px; cursor: pointer }
   .agents { padding: 14px }
   .choices { gap: 6px }
   .choices button { padding: 9px 5px; font-size: 12px; text-align: center }
-  .choices svg,.top .demo svg { display: none }
+  .choices svg,.top .demo span { display: none }
+}
+@media (max-width: 450px) {
+  nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; padding: 0 }
+  nav button { grid-column: span 2; padding-block: 11px }
+  nav button:nth-child(n+4) { grid-column: span 3; border-top: 1px solid var(--line) }
 }

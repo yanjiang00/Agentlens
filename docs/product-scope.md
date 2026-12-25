@@ -1,6 +1,6 @@
 # Product scope draft
 
-This document defines the v0.1 release goals. The [M6.2 preview](../README.md) includes export, selected-file CLI recovery, a local dashboard with opt-in agent launches and live output, a [bounded non-interactive CLI validation](validation.md) and [read-only MCP tools](mcp.md).
+This document defines the v0.1 release goals. The [M6.4 preview](../README.md) includes export, selected-file CLI recovery, process discovery, controlled pause and resume, opt-in agent launches and live output, a [bounded non-interactive CLI validation](validation.md), [read-only MCP tools](mcp.md) and a [local stdio proxy](mcp-proxy.md).
 
 ## 1. Problem and audience
 
@@ -17,7 +17,8 @@ The initial product delivers controlled sessions and trustworthy file recovery. 
 | Concurrency | Separate directories may have separate sessions; only one controlled session per workspace at a time |
 | Process integration | Non-interactive child processes started by the launcher; mock agent first, then one validated real CLI |
 | Process information | PID, creation time, exit code, CPU, and memory; report child-process sampling failures separately |
-| Process control | Graceful termination; force termination only after an explicit user choice following a timeout; no automatic killing |
+| Process control | Pause and resume verified members of a controlled Linux session. Request graceful termination before an explicit force stop |
+| External processes | Read-only executable and name matches, resource samples and OS status |
 | File history | Pre-launch baseline, available versions after changes, and a final checkpoint; creation, modification, and deletion |
 | Renames | Display moves when supported by reliable events; otherwise represent them as deletion and creation |
 | History views | Sessions, timeline, coverage status, affected paths, and text diffs |
@@ -30,9 +31,9 @@ A stopped process does not establish that no other process is writing to the wor
 
 - Automatic takeover or precise operation auditing of already-running Claude, Codex, Cursor, or other processes.
 - In-browser interactive terminals, agent conversation or memory restoration, and automatic task resumption.
-- Suspending and resuming entire process trees; inferring semantic states such as thinking or waiting for input from low CPU usage.
+- Controlling detached processes or inferring semantic states such as thinking or waiting for input from low CPU usage.
 - Precise attribution among multiple agents in one directory, automatic merging, and automatic conflict resolution.
-- An MCP proxy, a full MCP client management interface, remote control, and cloud synchronization.
+- HTTP proxying, a full MCP client management interface, remote control and cloud synchronization.
 - Undoing database changes, network requests, GitHub actions, system configuration changes, or writes outside the workspace.
 - A complete undo/redo stack, whole-machine backup, and full restoration of directory metadata or special files.
 - Model-generated summaries and machine-learning anomaly detection. Later work should begin with explainable rules for repeated failures and high-frequency writes.
@@ -43,7 +44,7 @@ A stopped process does not establish that no other process is writing to the wor
 | --- | --- | --- |
 | Process sampling | A controlled process is alive; sampled resource use | Which file operation it is performing; whether it is in an infinite loop |
 | File observation and scans | A file in a workspace changed from version A to B | A particular agent caused the write; all intermediate versions were captured |
-| Future MCP proxy | Tool requests, responses, and durations passing through that proxy | All agent behavior; a particular call necessarily caused a particular file change |
+| MCP stdio proxy | Tool name, outcome and duration for calls passing through that proxy | All agent behavior or proof a particular call caused a particular file change |
 | Future tool-specific integration | Structured events explicitly exposed by the tool and verified by the integration | Unobserved behavior inside tools without an integration |
 
 Use wording such as "change observed during this session" by default. Even with one controlled agent, an editor, formatter, or another process may write to the same files.

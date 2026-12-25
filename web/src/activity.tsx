@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react'
 import { Activity as Pulse, ArrowRight, ChevronLeft, ChevronRight, CircleCheck, FileMinus2,
-  FilePenLine, FilePlus2, Files, Info, ListFilter, RotateCcw, ShieldOff, Terminal } from 'lucide-react'
+  FilePenLine, FilePlus2, Files, Info, ListFilter, Pause, Play, RotateCcw, ShieldOff, Terminal, Wrench } from 'lucide-react'
 import { api, newest, timestamp, type Activity, type Session, type Summary } from './api'
 import { Inspector } from './dialogs'
 import { Output } from './output'
 
-const tabs = ['File changes', 'Activity', 'Exclusions', 'Output']
-const icons = [Files, Pulse, ShieldOff, Terminal]
+const tabs = ['File changes', 'Activity', 'Exclusions', 'Output', 'Tool calls']
+const icons = [Files, Pulse, ShieldOff, Terminal, Wrench]
 const kinds = ['created', 'modified', 'deleted']
 const labels: Record<string, string> = {
   baseline: 'Baseline saved', observed: 'Checkpoint saved', final: 'Final checkpoint',
   preparing: 'Preparing session', running: 'Process started', exited: 'Process exited',
   restored: 'Undo verified', degraded: 'Protection degraded', coverage_changed: 'Coverage changed',
+  mcp_connected: 'MCP proxy started', mcp_closed: 'MCP proxy closed',
+  mcp_transport_error: 'MCP transport error',
+  paused: 'Session paused', resumed: 'Session resumed', pause_interrupted: 'Pause interrupted',
 }
 
 export function Pager({page, more, back, next}: {
@@ -27,9 +30,18 @@ export function Pager({page, more, back, next}: {
 
 function Row({event, inspect}: {event: Activity, inspect: () => void}) {
   const {kind, path, detail, created, before_id, after_id} = event
+  const call = event.tool_call
+  if (call) return <div className="row tool">
+    <span className="filename"><span className="fileicon"><Wrench /></span>
+      <span>{call.tool}<small>{call.server} · MCP</small></span></span>
+    <span><span className={'badge ' + (call.status === 'success' ? 'created' : 'interrupted')}>
+      {call.status.replaceAll('_', ' ')}</span></span>
+    <span className="elapsed">{call.duration_ms.toLocaleString()} ms</span>
+    <time>{timestamp(created)}</time><span className="muted">#{event.id}</span>
+  </div>
   const file = kinds.includes(kind)
   const Icon = ({created: FilePlus2, modified: FilePenLine, deleted: FileMinus2,
-    restored: RotateCcw} as Record<string, typeof Pulse>)[kind] || CircleCheck
+    restored: RotateCcw, paused: Pause, resumed: Play} as Record<string, typeof Pulse>)[kind] || CircleCheck
   const body = <>
     <span className="filename"><span className={'fileicon ' + kind}><Icon /></span>
       <span>{file ? path : (labels[kind] || kind.replaceAll('_', ' '))}
@@ -59,7 +71,7 @@ export function Timeline({session, summary, revision, done}: {
   useEffect(() => {
     if (tab === 3) return
     let current = true
-    const prefix = 'events?session_id=' + session.id + '&files=' + (tab === 0)
+    const prefix = 'events?session_id=' + session.id + '&files=' + (tab === 0) + '&tools=' + (tab === 4)
     const result = tab === 2 ?
       api<Summary>('sessions/' + session.id + '/summary?limit=' + size + '&offset=' + page * size)
       : api<Activity[]>(prefix + '&before=' + before + '&limit=' + (size + 1))
@@ -85,6 +97,7 @@ export function Timeline({session, summary, revision, done}: {
       const Icon = icons[i]
       return <button key={i} aria-pressed={i === tab} onClick={() => navigate(i, [newest])}>
         <Icon />{name}{i === 2 && summary && <b>{summary.excluded}</b>}
+        {i === 4 && summary?.tool_calls != null && <b>{summary.tool_calls}</b>}
       </button>
     })}</nav>
     {error && <p className="warning">{error}</p>}
@@ -96,13 +109,20 @@ export function Timeline({session, summary, revision, done}: {
         <div className="excluded" key={path}><code>{path}</code><span>{reason}</span></div>)}
       {coverage?.latest && !coverage.excluded && <div className="empty">No excluded paths.</div>}
     </> : <>
-      <div className="row headings"><span>{tab ? 'Event' : 'File path'}</span><span>Change</span>
-        <span>Checkpoints</span><span>Local time</span></div>
+      <div className={'row headings' + (tab === 4 ? ' tool' : '')}>
+        <span>{tab === 4 ? 'Tool / server' : tab ? 'Event' : 'File path'}</span>
+        <span>{tab === 4 ? 'Status' : tab ? 'Result' : 'Change'}</span>
+        <span>{tab === 4 ? 'Duration' : tab ? 'Details' : 'Checkpoints'}</span>
+        <span>Local time</span>{tab === 4 && <span>Event</span>}</div>
       {events?.slice(0, size).map(row =>
         <Row key={row.id} event={row} inspect={() => inspect(row)} />)}
       {!events?.length && !error && <div className="empty"><ListFilter />
-        {events ? 'No changes observed on this page.' : 'Loading activity…'}</div>}
-      <div className="note"><Info />Changes come from workspace checkpoints. Other processes may have edited these files.</div>
+        {!events ? 'Loading activity…' : tab !== 4 ? 'No changes observed on this page.' :
+          summary?.tool_calls == null ? 'No MCP proxy recorded. Configure your client to run the server through agentlens proxy.' :
+          'No completed tool calls recorded.'}</div>}
+      <div className="note"><Info />{tab === 4 ?
+        'Only calls through the MCP proxy appear here. Calls cannot establish who changed a file.' :
+        'Changes come from workspace checkpoints. Other processes may have edited these files.'}</div>
     </>}
     <Pager page={page} more={tab === 2 ? (coverage?.excluded || 0) > (page + 1) * size :
       (events?.length || 0) > size} back={() => navigate(tab, pages.slice(0, -1))}

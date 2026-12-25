@@ -1,5 +1,7 @@
 # Read-only MCP server
 
+To monitor tools exposed by another local server, see the [stdio proxy guide](mcp-proxy.md).
+
 Use AgentLens from a local MCP client to inspect a controlled session and decide whether to review a file in the dashboard. The server uses the [official Python SDK](https://github.com/modelcontextprotocol/python-sdk) over standard input and output. It opens no listening port and makes no model calls. The service can be stopped while inspecting committed history.
 
 ## Connect a client

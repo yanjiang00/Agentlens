@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -84,6 +85,54 @@ class ServiceTests(unittest.TestCase):
         token = self.api("dashboard/connect", ticket, headers={})["token"]
         self.api("dashboard/connect", ticket, headers={}, status=409)
         return {"Authorization": f"Bearer {token}"}
+
+    def test_external_process_discovery_and_control_boundary(self):
+        executable = self.root.parent / "local-cli"
+        shutil.copy("/bin/sleep", executable)
+        self.shutdown(self.server)
+        self.start_service("--agent-path", f"gemini={executable}")
+        browser = self.browser()
+        with subprocess.Popen([executable, "20"], env={**os.environ, "TEST": "PRIVATE"}) as external:
+            try:
+                row = self.cli_json("run", "--", executable, "20")
+                number = str(row["id"])
+                self.api("processes", headers={}, status=403)
+                found = {r["pid"]: r for r in self.api("processes", headers=browser)}
+                self.assertNotIn(row["pid"], found)
+                match = found[external.pid]
+                self.assertEqual(match["name"], "Gemini CLI")
+                self.assertEqual(match["match"], "executable")
+                self.assertEqual(set(match), {"name", "match", "status", "pid", "cpu_percent", "rss_bytes"})
+                time.sleep(.3)
+                again = {r["pid"]: r for r in self.cli_json("processes")}
+                self.assertIsNotNone(again[external.pid]["cpu_percent"])
+                self.api(f"processes/{external.pid}/pause", {}, headers=browser, status=403)
+                self.api(f"sessions/{external.pid}/pause", {}, headers=browser, status=409)
+                self.api(f"sessions/{number}/pause", {}, headers={}, status=403)
+                self.assertEqual(self.cli_json("pause", number)["state"], "paused")
+                self.api(f"sessions/{number}/pause", {}, headers=browser, status=409)
+                self.assertEqual(self.api(f"sessions/{number}/resume", {}, headers=browser)["state"], "running")
+                self.assertEqual(self.api(f"sessions/{number}/pause", {}, headers=browser)["state"], "paused")
+                self.assertEqual(self.cli_json("resume", number)["state"], "running")
+                self.cli_json("stop", number)
+                self.assertIsNone(external.poll())
+            finally:
+                external.terminate()
+
+    def test_proxy_zero_calls_and_event_filters(self):
+        entry = Path(__file__).resolve().parents[1] / "scripts" / "agentlens_cli.py"
+        row = self.cli_json("run", "--", sys.executable, "-I", entry, "--data-dir", self.data,
+                            "proxy", "--", sys.executable, "-I", "-S", "-c", "pass")
+        number = row["id"]
+        browser = self.browser()
+        for _ in range(120):
+            if self.api(f"sessions/{number}")["ended"]:
+                break
+            time.sleep(.05)
+        summary = self.api(f"sessions/{number}/summary", headers=browser)
+        self.assertEqual(summary["tool_calls"], 0)
+        self.assertEqual(self.api(f"events?session_id={number}&tools=true", headers=browser), [])
+        self.api("events?files=true&tools=true", headers=browser, status=422)
 
     def test_output_scope_live_reconnect_and_restart(self):
         browser = self.browser()
@@ -245,6 +294,7 @@ print("final message", file=sys.stderr)
                 break
             time.sleep(.05)
         summary = self.api("sessions/1/summary")
+        self.assertIsNone(summary["tool_calls"])
         self.assertEqual(summary["files"], 2)
         self.assertEqual(summary["skipped"], [[".env", "excluded by name"]])
         latest, = self.api("events?files=true&limit=1&before=999")
@@ -323,12 +373,14 @@ for _ in range(200):
     time.sleep(.05)
 """
         row = self.cli_json("run", "--", sys.executable, "-I", "-c", script)
+        self.assertEqual(self.cli_json("pause", str(row["id"]))["state"], "paused")
         old_headers = self.headers
         self.server.kill()
         self.server.wait(timeout=5)
         self.start_service()
         self.assertEqual(self.status(old_headers), 403)
         self.assertEqual(self.cli_json("sessions")[-1]["state"], "unknown")
+        self.api(f"sessions/{row['id']}/resume", {}, status=409)
         (self.root / "release").touch()
         for _ in range(30):
             if self.cli_json("sessions")[-1]["state"] == "interrupted":

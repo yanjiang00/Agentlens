@@ -1,5 +1,6 @@
 """Optional end-to-end check with Playwright, Chromium and a built dashboard."""
 
+import json
 import os
 import socket
 import subprocess
@@ -35,6 +36,9 @@ def exercise(page, cli, tmp):
         }
     """)
     page.goto(link)
+    page.get_by_role("button", name="External processes").click()
+    page.get_by_text("Read only", exact=True).wait_for()
+    page.locator("dialog header button").click()
     page.get_by_role("button", name="Gemini CLI").click()
     assert page.locator("dialog button[aria-pressed=true]").inner_text().startswith("Gemini CLI")
     page.get_by_role("button", name="Cancel").click()
@@ -45,6 +49,10 @@ def exercise(page, cli, tmp):
     pane = page.get_by_label("Session output")
     pane.filter(has_text="Inspecting checkout files").wait_for()
     page.get_by_text("Streaming", exact=True).wait_for()
+    page.get_by_role("button", name="Pause", exact=True).click()
+    page.locator("h1 .badge.paused").wait_for()
+    page.get_by_role("button", name="Resume", exact=True).click()
+    page.locator("h1 .badge.running").wait_for()
     page.evaluate("window.feed.close()")
     page.evaluate("window.outputFeed.close()")
     page.get_by_text("Reconnecting", exact=True).wait_for()
@@ -133,6 +141,30 @@ def exercise(page, cli, tmp):
     page.get_by_role("button", name="Output").click()
     page.get_by_text("No output available", exact=True).wait_for()
     assert not pane.count()
+    page.get_by_role("button", name="Tool calls").click()
+    page.get_by_text("No MCP proxy recorded", exact=False).wait_for()
+
+    demo = Path(__file__).resolve().parents[1] / "scripts" / "demo_proxy.py"
+    project = tmp / "MCP sample"
+    project.mkdir()
+    session = json.loads(subprocess.check_output([
+        *cli, "--workspace", project, "run", "--", os.path.abspath(cli[0]),
+        "-I", demo, "--data-dir", tmp / "history",
+    ]))
+    page.locator(".sessions button").filter(has_text="MCP sample").click()
+    page.get_by_role("button", name="Tool calls").click()
+    page.locator("nav b").filter(has_text="2").wait_for()
+    page.locator(".row.tool").filter(has_text="get_session_history").wait_for()
+    assert page.locator(".row.tool:not(.headings)").count() == 2
+    assert page.locator(".row.tool .badge.created").count() == 2
+    assert "list_agents" in page.locator(".panel").inner_text()
+    page.reload()
+    page.get_by_role("button", name="Tool calls").click()
+    page.locator(".row.tool").filter(has_text="local-history").first.wait_for()
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    assert page.locator("nav").evaluate("node => node.scrollWidth <= node.clientWidth")
+    assert session["id"] == int(page.evaluate("sessionStorage.selection"))
     assert not errors, errors
 
 

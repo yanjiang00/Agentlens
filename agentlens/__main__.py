@@ -82,6 +82,10 @@ def parser():
                          help="allow dashboard agent launches in this trusted directory (repeatable)")
     service.add_argument("--agent-path", action="append", default=[], metavar="NAME=PATH",
                          help="set an absolute executable for codex, claude or gemini (repeatable)")
+    proxy = commands.add_parser("proxy", help="relay a local MCP stdio server and observe tool calls")
+    proxy.add_argument("--label", default="stdio", help="public server label in history")
+    proxy.add_argument("--timeout", type=int, default=300, help="observation deadline in seconds")
+    proxy.add_argument("argv", nargs=argparse.REMAINDER, help="-- PROGRAM [ARG ...]")
     mcp = commands.add_parser("mcp", help="run a read-only MCP server for this workspace on stdio")
     mcp.add_argument("--include-diffs", action="store_true",
                      help="allow file contents in reverse diffs sent to the MCP client")
@@ -91,6 +95,10 @@ def parser():
                      help="share recent stdout and stderr with all connected dashboards in memory")
     run.add_argument("argv", nargs=argparse.REMAINDER, help="-- PROGRAM [ARG ...]")
     listing = commands.add_parser("sessions", help="list controlled sessions as JSON")
+    commands.add_parser("processes", help="list external CLI process matches (read-only)")
+    for action in ("pause", "resume"):
+        control = commands.add_parser(action, help=f"{action} a controlled session")
+        control.add_argument("id", type=int)
     events = commands.add_parser("events", help="read session activity as JSON")
     events.add_argument("id", type=int)
     for sub in (listing, events):
@@ -132,6 +140,10 @@ def request(args):
         body = json.dumps({"workspace": str(args.workspace.resolve()), "argv": argv,
                            "capture_output": args.show_output})
         headers["Content-Type"] = "application/json"
+    elif args.command == "processes":
+        path = "/api/processes"
+    elif args.command in {"pause", "resume"}:
+        method, path = "POST", f"/api/sessions/{args.id}/{args.command}"
     elif args.command == "stop":
         method, path = "POST", f"/api/sessions/{args.id}/stop?force={int(args.force)}"
     else:
@@ -155,6 +167,10 @@ def request(args):
 
 def main():
     args = parser().parse_args()
+    if args.command == "proxy":
+        from .mcp_proxy import run_proxy
+        argv = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
+        sys.exit(run_proxy(args.data_dir, args.label, args.timeout, argv))
     if args.command == "mcp":
         try:
             from .mcp_server import serve_stdio
@@ -172,7 +188,7 @@ def main():
         except KeyboardInterrupt:
             return
         return
-    if args.command in {"run", "sessions", "events", "stop", "dashboard"}:
+    if args.command in {"run", "sessions", "events", "stop", "pause", "resume", "processes", "dashboard"}:
         request(args)
         return
     if args.command == "demo":

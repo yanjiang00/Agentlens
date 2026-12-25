@@ -16,6 +16,7 @@ from starlette.datastructures import Headers
 
 from .activity import event_rows, session_rows
 from .dashboard import add_dashboard
+from .discovery import Discovery
 from .launchers import Launchers
 from .supervisor import Supervisor
 from .workspace import Refused
@@ -51,7 +52,7 @@ class LocalAccess:
         if len(auth) != 1 or not secrets.compare_digest(auth[0].encode(), b"Bearer " + self.browser):
             return False
         return method == "GET" or (method == "POST" and re.fullmatch(
-            r"/api/(demo|sessions/[0-9]+/stop|(?:recovery|launch)-plans(/[a-f0-9]{64}/execute)?)", path
+            r"/api/(demo|sessions/[0-9]+/(?:stop|pause|resume)|(?:recovery|launch)-plans(/[a-f0-9]{64}/execute)?)", path
         ))
 
     async def __call__(self, scope, receive, send):
@@ -89,6 +90,7 @@ def make_app(supervisor, port, token, launchers):
     browser_token = secrets.token_hex(32)
     app.add_middleware(LocalAccess, port=port, token=token, browser_token=browser_token)
     add_dashboard(app, supervisor, browser_token, launchers)
+    discovery = Discovery(launchers.programs)
     data = supervisor.data
 
     @app.exception_handler(Refused)
@@ -100,6 +102,12 @@ def make_app(supervisor, port, token, launchers):
 
     for error in (OSError, sqlite3.Error, psutil.Error):
         app.add_exception_handler(error, unavailable)
+
+    @app.get("/api/processes")
+    def processes():
+        with supervisor.lock:
+            controlled = {job.process.pid for job in supervisor.jobs.values() if job.process}
+        return discovery.scan(controlled)
 
     @app.get("/api/sessions")
     def sessions(after: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500),
@@ -147,6 +155,16 @@ def make_app(supervisor, port, token, launchers):
         except WebSocketDisconnect:
             pass
 
+    @app.post("/api/sessions/{number}/pause")
+    def pause(number: int):
+        supervisor.pause(number)
+        return session(number)
+
+    @app.post("/api/sessions/{number}/resume")
+    def resume(number: int):
+        supervisor.resume(number)
+        return session(number)
+
     @app.post("/api/sessions/{number}/stop")
     def stop(number: int, force: bool = False):
         supervisor.stop(number, force)
@@ -155,8 +173,10 @@ def make_app(supervisor, port, token, launchers):
     @app.get("/api/events")
     def events(session_id: int | None = None, after: int = Query(0, ge=0),
                limit: int = Query(100, ge=1, le=500),
-               before: int | None = Query(None, ge=1), files: bool = False):
-        return event_rows(data, session_id, after, limit, before, files)
+               before: int | None = Query(None, ge=1), files: bool = False, tools: bool = False):
+        if files and tools:
+            raise HTTPException(422, "Choose one event filter")
+        return event_rows(data, session_id, after, limit, before, files, tools)
 
     @app.websocket("/api/events")
     async def stream(ws: WebSocket, session_id: int | None = None, after: int = 0):

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, Boxes, ChevronRight, CircleCheck, CircleHelp, Clock3, Cpu, Database,
-  FileDiff, Folder, HardDrive, History, Layers, Menu, Play, Plus, ShieldCheck, Square, Terminal, X } from 'lucide-react'
+  FileDiff, Folder, HardDrive, History, Layers, Menu, Monitor, Pause, Play, Plus, ShieldCheck, Square, Terminal, X } from 'lucide-react'
 import { api, clock, connect, follow, newest, state, timestamp, type Activity, type Session, type Summary } from './api'
 import { Dialog } from './dialogs'
+import { Processes } from './processes'
 import { AgentChoices, Launcher, type Catalog } from './launcher'
 import { Pager, Timeline } from './activity'
 import './styles.css'
@@ -48,12 +49,13 @@ function SessionList({rows, selected, select, pages, paginate}: {
   </>
 }
 
-function SessionView({id}: {id: number}) {
+function SessionView({id, onControl}: {id: number, onControl: (row: Session) => void}) {
   const [session, setSession] = useState<Session>()
   const [summary, setSummary] = useState<Summary>()
   const [revision, setRevision] = useState(0)
   const [live, setLive] = useState(false)
   const [stop, setStop] = useState<'Stop' | 'Force stop'>()
+  const [controlling, setControlling] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const refresh = () => setRevision(n => n + 1)
@@ -104,11 +106,16 @@ function SessionView({id}: {id: number}) {
     {label:'CPU', icon: Cpu, value: s.cpu_percent?.toFixed(1), unit:'%'},
     {label:'Memory', icon: HardDrive, value: s.rss_bytes == null ? null : (s.rss_bytes / 1048576).toFixed(1), unit:'MiB'},
   ]
-  async function terminate() {
+  async function control(action: string) {
+    setControlling(true)
+    setNotice('')
     try {
-      setSession(await api<Session>('sessions/' + id + '/stop?force=' + (stop === 'Force stop'), {}))
-      refresh()
+      const updated = await api<Session>('sessions/' + id + '/' + action, {})
+      setSession(updated)
+      onControl(updated)
     } catch (err) { setNotice((err as Error).message) }
+    refresh()
+    setControlling(false)
     setStop(undefined)
   }
   return <>
@@ -117,9 +124,14 @@ function SessionView({id}: {id: number}) {
         <h1>{s.name} <span className={'badge ' + s.state}><i className={s.state} />{state(s)}</span></h1>
         <p className="path"><Folder />{s.root}</p>
       </div>
-      {(s.state === 'running' || s.state === 'stopping') &&
-        <button className="stop" onClick={() => setStop(s.state === 'stopping' ? 'Force stop' : 'Stop')}>
-          <Square />{s.state === 'stopping' ? 'Force stop' : 'Stop'}</button>}
+      {['running', 'paused', 'stopping'].includes(s.state) && <div className="controls">
+        {s.state === 'running' && s.exit_code == null &&
+          <button disabled={controlling} onClick={() => control('pause')}><Pause />Pause</button>}
+        {s.state === 'paused' && <button className="primary" disabled={controlling}
+          onClick={() => control('resume')}><Play />Resume</button>}
+        <button disabled={controlling} className="stop" onClick={() => setStop(s.state === 'stopping' ? 'Force stop' : 'Stop')}>
+          <Square />{s.state === 'stopping' ? 'Force stop' : 'Stop'}</button>
+      </div>}
     </div>
     <div className="meta">
       <span><Clock3 />{clock(s.started).toLocaleDateString('en-US',{month:'short', day:'numeric', year:'numeric'})}
@@ -130,6 +142,8 @@ function SessionView({id}: {id: number}) {
       <span className="live"><i className={live ? 'running' : 'unknown'} />{live ? 'Live feed' : 'Reconnecting'}</span>
     </div>
     {error && <p className="warning">{error}</p>}
+    {s.state === 'paused' && <p className="warning" role="status">
+      The session is paused. File monitoring continues. Network requests and external work may still complete.</p>}
     {(s.protection !== 'healthy' || (s.ended && !s.final)) && <p className="warning">
       {s.detail || 'Protection interrupted.'} {!s.final && 'No verified final checkpoint.'}</p>}
     {notice && <p className={notice.startsWith('Undo verified') ? 'success' : 'warning'} role="status">
@@ -148,7 +162,8 @@ function SessionView({id}: {id: number}) {
         'Force termination skips process cleanup. Wait at least three seconds after requesting a graceful stop.'}</p>
         <code>Session #{s.id} · {s.root}</code></section>
       <footer><button onClick={() => setStop(undefined)}>Cancel</button>
-        <button className="danger" onClick={terminate}>{stop}</button></footer>
+        <button className="danger" disabled={controlling}
+          onClick={() => control('stop?force=' + (stop === 'Force stop'))}>{stop}</button></footer>
     </Dialog>}
   </>
 }
@@ -161,6 +176,7 @@ function Dashboard() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [help, setHelp] = useState(false)
+  const [processes, setProcesses] = useState(false)
   const [catalog, setCatalog] = useState<Catalog>()
   const [launch, setLaunch] = useState<string>()
   const [menu, setMenu] = useState(false)
@@ -211,15 +227,19 @@ function Dashboard() {
       <header className="top">
         <button className="icon mobile" aria-label="Open sessions" onClick={() => setMenu(true)}><Menu /></button>
         <div className="crumb">Sessions {id > 0 && <><ChevronRight /><strong>Session #{id}</strong></>}</div>
+        <button className="browse" aria-label="External processes" title="External processes"
+          onClick={() => setProcesses(true)}><Monitor /><span>Processes</span></button>
         <button className="icon" aria-label="Help" onClick={() => setHelp(true)}><CircleHelp /></button>
-        {id > 0 && <button className="demo" disabled={busy || !online} onClick={run}><Play />Run demo</button>}
+        {id > 0 && <button className="demo" aria-label="Run demo" disabled={busy || !online} onClick={run}>
+          <Play /><span>Run demo</span></button>}
         <button className="primary" disabled={busy || !online || !catalog} onClick={() => setLaunch('')}>
           <Plus />New session</button>
       </header>
       <main>
         {error && <p className="warning">{error}</p>}
         {!online && <p role="status">Connecting to the local service…</p>}
-        {id > 0 ? <SessionView key={id} id={id} /> : rows && <>
+        {id > 0 ? <SessionView key={id} id={id} onControl={updated =>
+          setRows(list => list?.map(row => row.id === updated.id ? updated : row))} /> : rows && <>
           {catalog && <div className="panel agents">
             <h3><Terminal />Local agents</h3>
             <AgentChoices catalog={catalog} choose={setLaunch} busy={busy || !online} />
@@ -242,6 +262,7 @@ function Dashboard() {
       paginate([newest])
       select(number)
     }} />}
+    {processes && <Processes close={() => setProcesses(false)} />}
     {help && <Dialog title="Using AgentLens" close={() => setHelp(false)}><section><Help /></section></Dialog>}
   </div>
 }

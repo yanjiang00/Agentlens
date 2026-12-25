@@ -2,7 +2,7 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M6.2 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
+**M6.4 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
 
 Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm undo in the local dashboard or terminal. A [read-only MCP server](docs/mcp.md) lets a local client inspect one workspace. No model key or AI account is required.
 
@@ -59,6 +59,23 @@ Repeat `--allow-workspace` to offer more projects. To use a trusted installation
 **Only grant access to trusted users and projects.** Every connected dashboard can submit tasks to available agents in approved directories until the service stops. Restart without grants to disable launches. These directories determine where commands start and what AgentLens observes. Agents inherit the service environment, permissions and existing account access. They may use paid quota or act outside the project. File recovery cannot reverse external actions.
 
 These are experimental non-interactive profiles. CLI versions, sign-in and tool permission settings affect results. See the [validation record](docs/validation.md) for what has been tested.
+
+## Find local processes and pause a session
+
+Open **Processes** in the top bar to see possible Codex, Claude Code and Gemini CLI processes outside controlled sessions. The panel refreshes while open. It shows the PID, Linux process status, CPU and memory. CPU needs two samples. You can also request one snapshot with `python3 -m agentlens processes`.
+
+The list is read-only. AgentLens checks executable identities and exact process names for the service user. Name matches can be ambiguous and scripts running under an interpreter may be missed. The scan does not read command arguments or store process history. In Docker it sees processes inside the container.
+
+To try the controls without a model, click **Run demo**, then **Pause** while the mock agent runs. Check **Activity** for the pause event. Select **Resume** to continue or **Stop** to request termination. The CLI accepts the AgentLens **session ID** shown in the dashboard. For example, for session 7 you can run
+
+```sh
+python3 -m agentlens pause 7
+python3 -m agentlens resume 7
+```
+
+Pausing holds verified members of the original Linux session. Detached processes, network requests and remote work may continue. File monitoring stays active and recovery stays locked. Resume the session before shutting down the service. A helper attempts to release paused processes if the service exits. Pause requires Linux pidfd support and permission to signal the session members.
+
+![A paused mock session with file monitoring active and an entry in Activity](docs/paused.png)
 
 ## Watch live output
 
@@ -141,6 +158,20 @@ python3 -m agentlens --workspace "$project" undo 1 3 note.txt
 - A `degraded` session has a gap in protection. Inspect `detail` and the event history. If `final` is null, the service has no verified end checkpoint.
 
 The service binds to loopback on port 8765. Use `--port` before the subcommand in both terminals to change it. See the [API and event feed](docs/architecture.md#5-local-api) for access and pagination.
+
+## Inspect MCP tool calls
+
+The [local stdio proxy](docs/mcp-proxy.md) records the tool name, server label, elapsed time and observed outcome for calls routed through it. Arguments and response bodies stay out of the proxy history. Other agent activity is outside its view.
+
+With the service running, try two calls from the repository root without a model or API key.
+
+```sh
+project=$(mktemp -d)
+python3 -m agentlens --workspace "$project" run -- \
+  "$PWD/.venv/bin/python" -I "$PWD/scripts/demo_proxy.py"
+```
+
+In the new session, open **Tool calls** to see `list_agents` and `get_session_history`. To observe an existing server, [wrap its command in the client's configuration](docs/mcp-proxy.md#wrap-an-existing-server) and launch the client through AgentLens. A tool call near a file change cannot prove who changed the file.
 
 ## Connect an MCP client
 

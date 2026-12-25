@@ -1,10 +1,10 @@
 # Architecture draft
 
-The [M6.2 preview](../README.md) implements controlled sessions, live observation, diffs and recovery. The CLI supports ordered multi-file recovery and export. The dashboard can launch approved agents, display optional process output and confirm recovery one file at a time. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
+The [M6.4 preview](../README.md) implements controlled sessions, live observation, diffs and recovery. The CLI supports ordered multi-file recovery and export. The dashboard can discover local processes, pause controlled sessions, display optional process output, inspect proxied tools and confirm recovery one file at a time. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 
-The first release is a single-user local application. One Python service holds workspace locks and serializes writes to SQLite. The service also serves the web interface. The CLI submits launch requests through the local API, and the service supervisor creates and manages non-interactive child processes. Interactive terminal integration is outside the first release scope.
+The first release is a single-user local application. One Python service holds workspace locks and serves the web interface. SQLite serializes transactions from the service, CLI and optional proxy. The CLI submits launch requests through the local API, and the service supervisor creates and manages non-interactive child processes. Interactive terminal integration is outside the first release scope.
 
 ```mermaid
 flowchart TD
@@ -20,6 +20,9 @@ flowchart TD
     DB --> PUSH[Publish events after commit]
     PUSH -->|WebSocket| WEB
     CLIENT[Local MCP client] -->|stdio| MCP[Read-only MCP server]
+    AGENT <-->|stdio| PROXY[MCP proxy]
+    PROXY <-->|stdio| TARGET[Configured tool server]
+    PROXY -->|Tool metadata| DB
     MCP -->|Read sessions and checkpoints| DB
     MCP -->|Verify saved file versions| STORE
 ```
@@ -33,6 +36,7 @@ flowchart TD
 | Storage | SQLite transactions, immutable content files, recovery journals, and startup reconciliation |
 | API / events | Paginated queries, controlled writes, post-commit notifications, and reconnection catch-up |
 | MCP server | Scoped read-only queries and advisory rollback previews over stdio |
+| MCP proxy | Forward stdio messages and record selected tool metadata for a matched controlled process |
 | Agent launch profiles | Discover trusted executables and construct fixed non-interactive argument arrays |
 
 The service uses Python, FastAPI, SQLite, psutil, and Watchdog. [Service dependencies](../requirements.txt) include the official Python MCP SDK. Vite builds the React and TypeScript dashboard into `agentlens/static`. The service and CLI also work without that build.
@@ -57,7 +61,15 @@ New sessions also persist the Linux boot ID and leader start ticks from `/proc` 
 4. Sample resource use and exit status. Process groups and descendant enumeration do not provide a sandbox; descendants that detach may escape control.
 5. After exit, drain pending file work and perform a final scan. Mark protection incomplete if writers remain or files are unstable.
 
-Session states include `preparing / running / stopping / exited / failed / interrupted / unknown`. Protection has separate states: `healthy / degraded / unavailable`. After a service restart, reconcile process identities before taking action; never automatically rerun the original command.
+Session states include `preparing / running / paused / stopping / exited / failed / interrupted / unknown`. Protection is tracked independently. After a restart, the supervisor reconciles process identities without rerunning commands or acquiring control of pre-existing processes.
+
+### External discovery and controlled pause
+
+[Discovery](../agentlens/discovery.py) runs on demand. It skips processes with another effective UID and members of active controlled Linux sessions. An executable match uses the device and inode of a registered CLI. The fallback compares the Linux process name to a known CLI name. CPU deltas use the PID and kernel start ticks to isolate samples across PID reuse. No discovery rows are stored in SQLite. An external match grants no process control.
+
+Pause requires a live controlled leader and the original boot ID and start ticks. The supervisor checks Linux session membership and process identity, rejects already stopped members and opens a pidfd for each target. A [helper](../agentlens/_pause.py) receives the descriptors and sends SIGSTOP. The supervisor verifies the member set and stopped states before publishing `paused`. A failed check releases the pause. The service refuses pause if the necessary Linux interfaces are unavailable.
+
+The helper sends SIGCONT when its control pipe closes, including on supervisor exit. The supervisor holds duplicate handles while paused so it can also release a group after helper loss. A changed membership or unexpected resume ends the pause and records `pause_interrupted`. Stop queues termination before releasing a pause. A simultaneous loss of both processes or a permissions change may require manual intervention. This mechanism cannot freeze detached OS sessions, remote operations or elapsed time. The file observer and workspace reservation stay active.
 
 AgentLens does not persist environment variables, full command arguments or terminal output as session metadata. Checkpoints may still include these values if an agent writes them into protected files.
 
@@ -120,7 +132,7 @@ After a restart, inspect unfinished recovery journals and actual file contents. 
 
 The service listens on `127.0.0.1:8765` by default. Each startup creates a fresh bearer token in `service.token` in the private data directory. The CLI reads it automatically and sends `Authorization: Bearer <token>`. Anyone with this token can start commands with the service user's privileges. All requests must provide the matching loopback Host including the port. If supplied, Origin must match the service's HTTP origin.
 
-The public page and assets contain no workspace data. The `dashboard` command requests a single-use ticket valid for 60 seconds. The browser removes the ticket from the URL fragment and exchanges it for a separate service-scoped bearer token stored in `sessionStorage`. This credential allows reads, the fixed demo, stop requests, confirmed recovery and explicitly enabled profile launches. Only the CLI credential permits arbitrary launches or link issuance. Browser WebSockets offer `agentlens` and the browser token in the subprotocol header, require the exact Origin, and negotiate only `agentlens`. Restarting the service invalidates all credentials and outstanding previews.
+The public page and assets contain no workspace data. The `dashboard` command requests a single-use ticket valid for 60 seconds. The browser removes the ticket from the URL fragment and exchanges it for a separate service-scoped bearer token stored in `sessionStorage`. This credential allows reads, the fixed demo, controlled pause, resume and stop requests, confirmed recovery and explicitly enabled profile launches. Only the CLI credential permits arbitrary launches or link issuance. Browser WebSockets offer `agentlens` and the browser token in the subprotocol header, require the exact Origin, and negotiate only `agentlens`. Restarting the service invalidates all credentials and outstanding previews.
 
 The [launcher registry](../agentlens/launchers.py) checks absolute PATH entries and optional executable overrides at startup. The service owner grants workspaces with `serve --allow-workspace`. Each grant pins a directory descriptor until shutdown. Confirmation checks the canonical path and directory identity against the open workspace. The service checks executable identity at preview, at confirmation and after baseline capture. It trusts the service host, executable installation, interpreter, configuration and environment. These checks do not isolate agents from the host.
 
@@ -132,10 +144,13 @@ Session and event lists accept `after` (exclusive numeric cursor, default 0) and
 | --- | --- |
 | `POST /api/sessions` | Submit JSON such as `{"workspace":"/absolute/project","argv":["python3","task.py"]}` and receive the session |
 | `GET /api/sessions` | List session history and sampled resources |
+| `GET /api/processes` | Sample external CLI matches for the current service user |
+| `POST /api/sessions/{id}/pause` | Pause a controlled session after verifying its leader and members |
+| `POST /api/sessions/{id}/resume` | Release a pause owned by the current supervisor |
 | `GET /api/sessions/{id}` | Retrieve a session with its checkpoint IDs and protection status |
 | `WS /api/sessions/{id}/output` | Read the in-memory output buffer. Uses the same credential and Origin checks as the event feed |
 | `POST /api/sessions/{id}/stop` | Request graceful termination. Supply `?force=true` only after a three-second grace period |
-| `GET /api/events?session_id=1&after=0` | Fetch events, optionally filtered by session |
+| `GET /api/events?session_id=1&after=0` | Fetch events, optionally filtered by session. Choose `tools=true` or `files=true` for one event category |
 | `WS /api/events?session_id=1&after=0` | Stream the same events with an optional session filter and cursor |
 | `POST /api/dashboard/link` | Request a single-use link ticket with the CLI credential |
 | `POST /api/dashboard/connect` | Exchange a JSON `ticket` for the dashboard credential |
@@ -163,6 +178,6 @@ The [stdio server](mcp.md) exposes four read-only tools. At launch it pins a wor
 
 Begin with local stdio and consider Streamable HTTP later. These are MCP transports; Dashboard WebSocket notifications use a separate channel. [Official MCP architecture](https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture)
 
-A later proxy acts as a server toward the agent and a client toward the target tool server. Explicitly support and test compatible protocol versions, capabilities, and error semantics on both sides. Use internal session and call IDs. Record only traffic passing through the proxy; do not persist raw tool arguments or results by default. Associations with file changes are correlation evidence only.
+The [stdio proxy](mcp-proxy.md) launches one trusted server and uses a bounded framer in each direction. It observes client-side `tools/call` requests and correlates server responses by request ID in memory. Server requests can use the same IDs in the reverse direction. Cancellation, timeout and transport closure end observation without synthesizing replies. See the [support matrix](mcp-proxy.md#protocol-coverage) for limits and error semantics.
 
-Initially limit the proxy to local stdio and test timeouts, cancellation, notifications, server exit, concurrent requests, and output-stream contamination. Do not promise universal transparent forwarding. Record tool errors separately from transport errors.
+The proxy matches its process ancestry against active launch identities at startup. A separate bounded writer appends metadata to the existing events table for the matched session. Each completed observation uses its SQLite event ID as the internal call identifier. The activity API decodes the stored metadata as `tool_call` on `mcp_call` events. The dashboard summary reports `tool_calls: null` until the first proxy connection. The read-only MCP history tool still excludes event details and raw tool data.

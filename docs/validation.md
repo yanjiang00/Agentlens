@@ -1,5 +1,19 @@
 # Validation record
 
+## M6.4 process checks
+
+On 2026-12-25 the Linux suite passed 68 tests on each of Python 3.11, 3.12, 3.13 and 3.14. The [discovery tests](../tests/test_discovery.py) used a renamed copy of a local sleep program. They checked name matching, skipped users, PID reuse, missing processes and command-line privacy. The [API tests](../tests/test_api.py) used an executable override to distinguish an external process from a controlled instance of the same program. They also terminated a test service while its session was paused and verified that the program continued without being launched twice.
+
+The [session tests](../tests/test_sessions.py) covered a parent and child, continued file observation, workspace overlap protection, a failed pause check, an externally stopped process, guard loss, external resume and graceful stop while paused. The TypeScript and Vite build and Chromium checks passed. The AMD64 Docker smoke test paused and resumed a controlled process before its local MCP call. No model service was used. Interpreter-only discovery, detached descendants, simultaneous loss of the service and guard, and native macOS and Windows support remain outside this evidence.
+
+## M6.3 MCP stdio proxy checks
+
+On 2026-12-25 the Linux suite passed all 60 tests on Python 3.11, 3.12, 3.13 and 3.14. The [proxy tests](../tests/test_proxy.py) used the official MCP Python SDK 2.4.1 as client and server. The [offline example](mcp-proxy.md#try-two-calls-offline) discovered tools and called `list_agents` and `get_session_history` through the proxy. A separate local handshake with an `initialize` request for version `2025-11-25` received a response both directly and through the relay.
+
+Synthetic peers exercised out-of-order results, reverse requests, cancellation, a late reply after an observation timeout, malformed output, a large split UTF-8 frame, nonzero server exit and failed launch. The privacy fixture searched the test store for markers from arguments, results, errors and cancellation reasons. Identity checks covered stale start ticks and a different boot ID.
+
+The TypeScript and Vite build and Chromium checks passed. The browser displayed both recorded calls after reload and the navigation fit a narrow screen. The AMD64 Docker test ran a client through the proxy, retrieved the recorded tool metadata and verified history and recovery after container recreation. No paid provider request was made. These checks cover the local [protocol matrix](mcp-proxy.md#protocol-coverage). Third-party agent configurations, remote transports and interoperability with other SDK versions remain unverified.
+
 ## M6.2 live output checks
 
 The Linux suite passed 52 tests on each of Python 3.11, 3.12, 3.13 and 3.14. The [session checks](../tests/test_sessions.py) ran a writer producing 4 MiB across stdout and stderr without a browser. They verified bounded retention, the final messages, exit code and final checkpoint. Other cases included split UTF-8, invalid bytes, pipe writers that stay open, process termination and buffer eviction.
