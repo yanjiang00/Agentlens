@@ -67,6 +67,7 @@ for item in packages:
         session = json.loads(cli("run", "--show-output", "--", "python", "-I", "-c", """
 import asyncio
 import time
+from pathlib import Path
 from mcp import Client, StdioServerParameters
 
 async def check_proxy():
@@ -78,6 +79,8 @@ async def check_proxy():
 time.sleep(2)
 asyncio.run(check_proxy())
 open('note.txt','w').write('edited')
+for index in range(50):
+    Path(f'sample-{index}.txt').touch()
 print('edit done')
 """))
         assert json.loads(cli("pause", str(session["id"])))["state"] == "paused"
@@ -87,6 +90,9 @@ print('edit done')
             time.sleep(0.3)
             session, = json.loads(cli("sessions"))
         assert session["exit_code"] == 0 and session["protection"] == "healthy", session
+        assert session["alert_count"] == 1, session
+        alert, = json.loads(cli("events", str(session["id"]), "--alerts"))
+        assert alert["alert"]["rule"] == "file_burst", alert
         events = json.loads(cli("events", str(session["id"])))
         call, = [e["tool_call"] for e in events if e["kind"] == "mcp_call"]
         assert call["tool"] == "list_agents" and call["status"] == "success", call
@@ -106,6 +112,7 @@ with connect(url, additional_headers={"Authorization": "Bearer " + token}, proxy
         assert output["closed"] and output["chunks"] == [["stdout", "edit done\n"]]
         start()
         assert json.loads(cli("sessions")) == [session]
+        assert json.loads(cli("events", str(session["id"]), "--alerts")) == [alert]
         assert not json.loads(execute("python", "-I", "-c", read_output, str(session["id"])))["available"]
         execute("python", "-I", "-c", """
 import asyncio

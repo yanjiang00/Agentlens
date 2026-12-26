@@ -1,6 +1,6 @@
 # Product scope draft
 
-This document defines the v0.1 release goals. The [M6.4 preview](../README.md) includes export, selected-file CLI recovery, process discovery, controlled pause and resume, opt-in agent launches and live output, a [bounded non-interactive CLI validation](validation.md), [read-only MCP tools](mcp.md) and a [local stdio proxy](mcp-proxy.md).
+This document defines the v0.1 release goals. The [M6.5 preview](../README.md) includes export, selected-file CLI recovery, process discovery, controlled pause and resume, opt-in agent launches and live output, [local alerts](alerts.md), a [bounded non-interactive CLI validation](validation.md), [read-only MCP tools](mcp.md) and a [local stdio proxy](mcp-proxy.md).
 
 ## 1. Problem and audience
 
@@ -22,6 +22,7 @@ The initial product delivers controlled sessions and trustworthy file recovery. 
 | File history | Pre-launch baseline, available versions after changes, and a final checkpoint; creation, modification, and deletion |
 | Renames | Display moves when supported by reliable events; otherwise represent them as deletion and creation |
 | History views | Sessions, timeline, coverage status, affected paths, and text diffs |
+| Session alerts | Explain file bursts, repeated proxied tool calls or failures, and sustained resource use. Leave intervention to the user |
 | Recovery | Stop controlled processes, select files and saved versions, preview, confirm, reject conflicts, and verify results |
 | Interface | CLI for launching and management, local web pages for approved launches, history, diffs, and recovery |
 
@@ -36,7 +37,7 @@ A stopped process does not establish that no other process is writing to the wor
 - HTTP proxying, a full MCP client management interface, remote control and cloud synchronization.
 - Undoing database changes, network requests, GitHub actions, system configuration changes, or writes outside the workspace.
 - A complete undo/redo stack, whole-machine backup, and full restoration of directory metadata or special files.
-- Model-generated summaries and machine-learning anomaly detection. Later work should begin with explainable rules for repeated failures and high-frequency writes.
+- Model-generated summaries and machine-learning anomaly detection.
 
 ## 4. Evidence and attribution
 

@@ -1,5 +1,13 @@
 # Validation record
 
+## M6.5 session alert checks
+
+On 2026-12-26 the Linux suite passed 79 tests on each of Python 3.11, 3.12, 3.13 and 3.14. The [rule tests](../tests/test_alerts.py) used synthetic timestamps and process samples to check thresholds, cooldowns, pauses, missing samples, unrecognized names and session isolation. A short-lived command changed 100 files and exited with an error. Its file alert was recorded before session completion and protection remained healthy.
+
+The [offline example](../README.md#review-session-alerts) used the MCP Python SDK and the local read-only server to produce two tool alerts. The TypeScript and Vite build passed. Chromium checked empty and populated alert views, the source event ID, navigation back to the latest calls, reload and a 360-pixel viewport. The [API tests](../tests/test_api.py) verified filtering, authorization, CLI output and history after a service restart. The AMD64 Compose test verified a file alert after container recreation and recovered the edited file.
+
+No model was called. The fixtures establish rule behavior. False-positive rates on real agent workloads and suitable CPU and memory thresholds for different machines remain unmeasured.
+
 ## M6.4 process checks
 
 On 2026-12-25 the Linux suite passed 68 tests on each of Python 3.11, 3.12, 3.13 and 3.14. The [discovery tests](../tests/test_discovery.py) used a renamed copy of a local sleep program. They checked name matching, skipped users, PID reuse, missing processes and command-line privacy. The [API tests](../tests/test_api.py) used an executable override to distinguish an external process from a controlled instance of the same program. They also terminated a test service while its session was paused and verified that the program continued without being launched twice.

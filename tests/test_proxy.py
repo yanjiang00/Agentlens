@@ -64,6 +64,17 @@ class ProxyTests(unittest.TestCase):
         with database(self.data) as db:
             self.assertIsNone(session_for_proxy(db))
 
+    def test_sdk_alerts_and_source_links(self):
+        events = self.controlled([*PYTHON, str(SCRIPTS / "demo_proxy.py"), "--data-dir", str(self.data),
+                                  "--alerts"])
+        alerts = [e["alert"] for e in events if e["kind"] == "alert"]
+        self.assertEqual([a["rule"] for a in alerts], ["repeated_failure", "possible_loop"])
+        self.assertEqual([e["kind"] for e in events].count("mcp_call"), 15)
+        self.assertEqual(session_rows(self.data, 1)[0]["alert_count"], 2)
+        calls = {e["id"]: e["tool_call"] for e in events if e["kind"] == "mcp_call"}
+        self.assertEqual([calls[a["source_id"]]["status"] for a in alerts], ["tool_error", "success"])
+        self.assertNotIn(str(2**63 - 1), str(alerts))
+
     def test_concurrent_calls_reverse_requests_cancellation_and_privacy(self):
         wire = b"".join(map(frame, [
             request(1, "slow"), request("1", "fast"), request(3, "cancel"), request(4, "bad"),

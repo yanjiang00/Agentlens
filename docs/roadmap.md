@@ -1,6 +1,6 @@
 # Development roadmap
 
-The [M6.4 technical preview](../README.md#find-local-processes-and-pause-a-session) adds read-only process discovery and pause controls for verified sessions. The [M5 server](mcp.md) remains read-only. Publication remains pending.
+The [M6.5 technical preview](../README.md#review-session-alerts) adds local session alerts. The [M5 server](mcp.md) remains read-only. Publication remains pending.
 
 The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains in M6.
 
@@ -80,11 +80,17 @@ Wrap a trusted stdio command, associate metadata with its controlled session, an
 
 Acceptance covers the [protocol matrix](mcp-proxy.md#protocol-coverage), SDK interoperability, concurrent calls, cancellation, timeouts, tool errors, transport failures, browser history and container operation.
 
-### M6.4: Discover external processes and pause controlled sessions (current preview)
+### M6.4: Discover external processes and pause controlled sessions
 
 Show read-only local CLI matches, separate them from managed sessions and expose pause and resume through the CLI and dashboard. Keep file observation active while a controlled session is paused.
 
 Acceptance covers identity checks, pre-existing stops, child processes, unstable membership, rollback, external resumption, guard loss, service interruption and stopping a paused session.
+
+### M6.5 Local session alerts (current preview)
+
+Flag bursts of file changes, repeated tool failures, possible loops and sustained CPU or memory use with [explainable rules](alerts.md). Keep alerts in local session history and let users inspect the triggering activity.
+
+Acceptance covers threshold boundaries, cooldowns, session isolation, sampling gaps, short-lived commands, CLI filtering, browser navigation and persisted alerts after restart.
 
 ### Remaining work
 
@@ -95,6 +101,6 @@ Acceptance covers identity checks, pre-existing stops, child processes, unstable
 | 3 | Expand process discovery | Reliable evidence for interpreter-based installations without retaining arguments |
 | 4 | macOS and Windows | Platform CI covering paths, file replacement, locking, permissions, and process control |
 | 5 | Per-task Git worktrees and conflict assistance | A demonstrated need for concurrent work on one project, with explicit merge and cleanup workflows |
-| 6 | Rule-based alerts, retention, and safe cleanup | Real activity samples, storage-growth measurements, and false-positive metrics |
+| 6 | Alert tuning, retention and safe cleanup | Real activity samples, storage-growth measurements and false-positive metrics |
 
 Separate worktrees separate working directories, but do not provide a process sandbox or eliminate eventual merge conflicts. AI summaries and local model integration are optional future work; core features continue to operate without calling language models.

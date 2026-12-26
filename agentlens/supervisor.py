@@ -14,6 +14,7 @@ from watchdog.observers import Observer
 
 from . import processes
 from .activity import publish, record, session_rows, update
+from .alerts import Detector
 from .output import Output, RECENT_SESSIONS
 from .storage import database, open_store, prepare_data
 from .workspace import Refused
@@ -298,6 +299,7 @@ class Job:
 
     def observe(self):
         sampler = processes.Sampler()
+        detector = Detector(self.number)
         deadline = time.monotonic() + SCAN_INTERVAL
         leader = self.process.pid
         orphaned = False
@@ -319,7 +321,9 @@ class Job:
                 orphaned = True
                 self.degrade("Leader exited with surviving processes. Waiting for descendants.")
             with database(self.data) as db:
-                update(db, self.number, exit_code=code, **sampler.sample(group, leader))
+                sample = sampler.sample(group, leader)
+                update(db, self.number, exit_code=code, **sample)
+                detector.check(db, None if self.pause or self.stop_at else sample)
             if self.hints.lost.is_set():
                 self.degrade("File events lost. Reconciling by scan.")
                 self.hints.lost.clear()
@@ -345,5 +349,7 @@ class Job:
             self.output.finish()
         self.capture(final=True)
         with self.owner.lock, database(self.data) as db:
+            db.execute("BEGIN IMMEDIATE")
+            detector.check(db)
             state = "exited" if code == 0 or self.stop_at else "failed"
             finish(db, self.number, state, code)

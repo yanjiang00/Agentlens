@@ -139,6 +139,10 @@ raise SystemExit(17)
             undo(root, store, first.id, last.id, "source", lambda _: True)
         self.assertEqual((self.root / "source").read_text(), "before")
         events = event_rows(self.data, number, 0, 500)
+        alert, = [e for e in events if e["kind"] == "alert"]
+        self.assertEqual(alert["alert"]["rule"], "file_burst")
+        self.assertLess(alert["id"], events[-1]["id"])
+        self.assertEqual(row["protection"], "healthy")
         self.assertIn(("deleted", "gone"), {(e["kind"], e["path"]) for e in events})
         self.assertEqual(event_rows(self.data, number, events[5]["id"], 3), events[6:9])
 

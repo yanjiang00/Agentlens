@@ -134,6 +134,30 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.api(f"events?session_id={number}&tools=true", headers=browser), [])
         self.api("events?files=true&tools=true", headers=browser, status=422)
 
+    def test_alert_filter_and_history_after_restart(self):
+        browser = self.browser()
+        row = self.cli_json("run", "--", sys.executable, "-I", "-c",
+                            "from pathlib import Path; [Path(str(i)).touch() for i in range(60)]")
+        for _ in range(150):
+            session = self.api(f"sessions/{row['id']}")
+            if session["ended"]:
+                break
+            time.sleep(.05)
+        self.assertEqual(session["state"], "exited")
+        self.assertEqual(session["protection"], "healthy")
+        self.assertEqual(session["alert_count"], 1)
+        path = f"events?session_id={row['id']}&alerts=true"
+        self.api(path, headers={}, status=403)
+        self.api(path + "&files=true", headers=browser, status=422)
+        alert, = self.api(path, headers=browser)
+        self.assertEqual(alert["kind"], "alert")
+        self.assertEqual(alert["alert"]["rule"], "file_burst")
+        self.assertEqual(self.api(path + "&after=" + str(alert["id"])), [])
+        self.assertEqual(self.cli_json("events", str(row["id"]), "--alerts"), [alert])
+        self.shutdown(self.server)
+        self.start_service()
+        self.assertEqual(self.api(path), [alert])
+
     def test_output_scope_live_reconnect_and_restart(self):
         browser = self.browser()
         origin = f"http://127.0.0.1:{self.port}"

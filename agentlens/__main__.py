@@ -101,6 +101,7 @@ def parser():
         control.add_argument("id", type=int)
     events = commands.add_parser("events", help="read session activity as JSON")
     events.add_argument("id", type=int)
+    events.add_argument("--alerts", action="store_true", help="only show rule-based session alerts")
     for sub in (listing, events):
         sub.add_argument("--after", type=int, default=0, help="last ID already seen")
         sub.add_argument("--limit", type=int, default=100, help="page size (1-500)")
@@ -150,6 +151,8 @@ def request(args):
         path = f"/api/{args.command}?after={args.after}&limit={args.limit}"
         if args.command == "events":
             path += f"&session_id={args.id}"
+            if args.alerts:
+                path += "&alerts=true"
     connection = http.client.HTTPConnection("127.0.0.1", args.port)
     try:
         connection.request(method, path, body, headers)

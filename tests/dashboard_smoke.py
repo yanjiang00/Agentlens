@@ -165,6 +165,34 @@ def exercise(page, cli, tmp):
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
     assert page.locator("nav").evaluate("node => node.scrollWidth <= node.clientWidth")
     assert session["id"] == int(page.evaluate("sessionStorage.selection"))
+    page.get_by_role("button", name="Alerts", exact=True).click()
+    page.get_by_text("No alerts recorded for this session.").wait_for()
+    page.set_viewport_size({"width": 1280, "height": 800})
+    sample = tmp / "Alert sample"
+    sample.mkdir()
+    subprocess.check_output([
+        *cli, "--workspace", sample, "run", "--", os.path.abspath(cli[0]),
+        "-I", demo, "--data-dir", tmp / "history", "--alerts",
+    ])
+    page.locator(".sessions button").filter(has_text="Alert sample").click()
+    page.get_by_text("2 alerts in this session").wait_for()
+    page.locator(".alert-bar button").click()
+    page.get_by_text("Possible tool loop", exact=True).wait_for()
+    page.locator("nav").get_by_role("button", name="Alerts").click()
+    failure = page.locator(".alert-row").filter(has_text="Repeated tool failures")
+    source = failure.get_by_role("button").inner_text().split("#")[-1].strip()
+    failure.get_by_role("button").click()
+    page.locator(".row.tool .badge.interrupted").first.wait_for()
+    assert page.locator(".row.tool .muted").first.inner_text() == "#" + source
+    page.get_by_role("button", name="Latest").click()
+    page.locator(".row.tool .badge.created").first.wait_for()
+    assert page.locator(".row.tool .muted").first.inner_text() != "#" + source
+    page.reload()
+    page.locator("nav").get_by_role("button", name="Alerts").click()
+    page.get_by_text("Repeated tool failures", exact=True).wait_for()
+    page.set_viewport_size({"width": 360, "height": 820})
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    assert page.locator("nav").evaluate("node => node.scrollWidth <= node.clientWidth")
     assert not errors, errors
 
 

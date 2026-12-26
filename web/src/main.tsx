@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, Boxes, ChevronRight, CircleCheck, CircleHelp, Clock3, Cpu, Database,
-  FileDiff, Folder, HardDrive, History, Layers, Menu, Monitor, Pause, Play, Plus, ShieldCheck, Square, Terminal, X } from 'lucide-react'
+  FileDiff, Folder, HardDrive, History, Layers, Menu, Monitor, Pause, Play, Plus, ShieldCheck, Square, Terminal, TriangleAlert, X } from 'lucide-react'
 import { api, clock, connect, follow, newest, state, timestamp, type Activity, type Session, type Summary } from './api'
 import { Dialog } from './dialogs'
 import { Processes } from './processes'
@@ -37,7 +37,9 @@ function SessionList({rows, selected, select, pages, paginate}: {
     <div className="sessions">
       {rows.slice(0, 10).map(row => <button key={row.id} aria-current={row.id === selected}
         onClick={() => select(row.id)}>
-        <span><i className={row.state} title={state(row)} />{row.name} <small>#{row.id}</small></span>
+        <span><i className={row.state} title={state(row)} />{row.name}
+          {row.alert_count > 0 && <TriangleAlert className="alert-icon" aria-label={row.alert_count + ' alerts'} />}
+          <small>#{row.id}</small></span>
         <span className="folder">{row.root.split('/').pop()}</span>
         <small>{clock(row.started).toLocaleDateString('en-US', {month:'short', day:'numeric'})}
           {' · '}{timestamp(row.started)}</small>

@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS events (
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS session_events ON events(session_id, id);
+CREATE INDEX IF NOT EXISTS session_alerts ON events(session_id, id) WHERE kind='alert';
 """
 
 

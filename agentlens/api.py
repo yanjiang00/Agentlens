@@ -173,10 +173,11 @@ def make_app(supervisor, port, token, launchers):
     @app.get("/api/events")
     def events(session_id: int | None = None, after: int = Query(0, ge=0),
                limit: int = Query(100, ge=1, le=500),
-               before: int | None = Query(None, ge=1), files: bool = False, tools: bool = False):
-        if files and tools:
+               before: int | None = Query(None, ge=1), files: bool = False, tools: bool = False,
+               alerts: bool = False):
+        if sum((files, tools, alerts)) > 1:
             raise HTTPException(422, "Choose one event filter")
-        return event_rows(data, session_id, after, limit, before, files, tools)
+        return event_rows(data, session_id, after, limit, before, files, tools, alerts)
 
     @app.websocket("/api/events")
     async def stream(ws: WebSocket, session_id: int | None = None, after: int = 0):

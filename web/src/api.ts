@@ -1,5 +1,6 @@
 export type Session = {
   id: number
+  alert_count: number
   root: string
   name: string
   state: string
@@ -24,6 +25,7 @@ export type Activity = {
   detail: string | null
   created: string
   tool_call?: {server: string, tool: string, status: string, duration_ms: number}
+  alert?: {rule: string, title: string, message: string, source_id: number | null}
 }
 
 export type Summary = {

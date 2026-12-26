@@ -1,6 +1,6 @@
 # Architecture draft
 
-The [M6.4 preview](../README.md) implements controlled sessions, live observation, diffs and recovery. The CLI supports ordered multi-file recovery and export. The dashboard can discover local processes, pause controlled sessions, display optional process output, inspect proxied tools and confirm recovery one file at a time. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
+The [M6.5 preview](../README.md) implements controlled sessions, live observation, [local alerts](alerts.md), diffs and recovery. The CLI supports ordered multi-file recovery and export. The dashboard can discover local processes, pause controlled sessions, display optional process output, inspect proxied tools and confirm recovery one file at a time. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 
@@ -150,7 +150,7 @@ Session and event lists accept `after` (exclusive numeric cursor, default 0) and
 | `GET /api/sessions/{id}` | Retrieve a session with its checkpoint IDs and protection status |
 | `WS /api/sessions/{id}/output` | Read the in-memory output buffer. Uses the same credential and Origin checks as the event feed |
 | `POST /api/sessions/{id}/stop` | Request graceful termination. Supply `?force=true` only after a three-second grace period |
-| `GET /api/events?session_id=1&after=0` | Fetch events, optionally filtered by session. Choose `tools=true` or `files=true` for one event category |
+| `GET /api/events?session_id=1&after=0` | Fetch events, optionally filtered by session. Choose at most one of `tools=true`, `files=true` and `alerts=true` |
 | `WS /api/events?session_id=1&after=0` | Stream the same events with an optional session filter and cursor |
 | `POST /api/dashboard/link` | Request a single-use link ticket with the CLI credential |
 | `POST /api/dashboard/connect` | Exchange a JSON `ticket` for the dashboard credential |
@@ -165,6 +165,8 @@ Session and event lists accept `after` (exclusive numeric cursor, default 0) and
 | `POST /api/recovery-plans/{id}/execute` | Supply `{"confirm":true}` to revalidate and execute, or `{"confirm":false}` to discard |
 
 Both launch endpoints accept the strict boolean `capture_output` (default false) when submitting a command or creating a preview. The output socket sends `{"available":false}` and closes for disabled, evicted or unknown sessions. Otherwise it sends a full bounded snapshot on connection and when the revision changes. Each snapshot contains `available`, `revision`, `chunks` (pairs of stream name and text), `truncated`, `interrupted` and `closed`. Clients replace their view on each message and reconnect only if the stream ended without a final message.
+
+Session rows include `alert_count`. Each controlled job runs one [detector](../agentlens/alerts.py) with a session event cursor, bounded path and tool histories, and monotonic resource timers. It reads new events in ID order when updating resource samples and once more after the final checkpoint. It appends `alert` events to the same SQLite feed. Both HTTP and WebSocket responses expose an `alert` object with `rule`, `title`, `message` and a nullable `source_id`. Only the file and tool rules link to a source event. The detector never invokes process controls or recovery.
 
 File events reference `before_id` and `after_id` checkpoints. Their paths are workspace-relative. The server derives all recovery inputs from the recorded change. Plans expire after two minutes. Execution reacquires the store lock, checks the original directory identity, verifies that the workspace remains idle and compares the current file with its preview state. Content diffs are omitted for binary data and versions above 128 KiB. A verified dashboard undo appends a `restored` event. Use CLI `history` to inspect the recovery journal after an interruption.
 

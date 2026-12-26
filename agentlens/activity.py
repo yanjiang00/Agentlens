@@ -46,7 +46,8 @@ def session_rows(data, number=None, *, active=False, after=0, limit=100, before=
     with database(data) as db:
         db.row_factory = sqlite3.Row
         rows = db.execute(
-            "SELECT * FROM sessions WHERE id>? AND (? IS NULL OR id=?) "
+            "SELECT sessions.*, (SELECT COUNT(*) FROM events WHERE session_id=sessions.id "
+            "AND kind='alert') AS alert_count FROM sessions WHERE id>? AND (? IS NULL OR id=?) "
             "AND (?=0 OR ended IS NULL) AND (? IS NULL OR id<?) ORDER BY id "
             + ("DESC" if before is not None else "ASC") + " LIMIT ?",
             (after, number, number, active, before, before, limit),
@@ -54,19 +55,21 @@ def session_rows(data, number=None, *, active=False, after=0, limit=100, before=
         return [{key: row[key] for key in row.keys() if key != "workspace"} for row in rows]
 
 
-def event_rows(data, number, after, limit, before=None, files=False, tools=False):
+def event_rows(data, number, after, limit, before=None, files=False, tools=False, alerts=False):
     with database(data) as db:
         db.row_factory = sqlite3.Row
         rows = db.execute(
             "SELECT * FROM events WHERE id>? AND (? IS NULL OR session_id=?) "
             "AND (? IS NULL OR id<?) AND (?=0 OR kind IN ('created','modified','deleted')) "
             "AND (?=0 OR kind='mcp_call') "
+            "AND (?=0 OR kind='alert') "
             "ORDER BY id " + ("DESC" if before is not None else "ASC") + " LIMIT ?",
-            (after, number, number, before, before, files, tools, limit),
+            (after, number, number, before, before, files, tools, alerts, limit),
         )
         events = [dict(row) for row in rows]
         for event in events:
-            if event["kind"] == "mcp_call":
-                event["tool_call"] = json.loads(event["detail"])
+            if event["kind"] in ("mcp_call", "alert"):
+                field = "tool_call" if event["kind"] == "mcp_call" else "alert"
+                event[field] = json.loads(event["detail"])
                 event["detail"] = None
         return events

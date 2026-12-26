@@ -2,7 +2,7 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M6.4 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
+**M6.5 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
 
 Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm undo in the local dashboard or terminal. A [read-only MCP server](docs/mcp.md) lets a local client inspect one workspace. No model key or AI account is required.
 
@@ -172,6 +172,20 @@ python3 -m agentlens --workspace "$project" run -- \
 ```
 
 In the new session, open **Tool calls** to see `list_agents` and `get_session_history`. To observe an existing server, [wrap its command in the client's configuration](docs/mcp-proxy.md#wrap-an-existing-server) and launch the client through AgentLens. A tool call near a file change cannot prove who changed the file.
+
+## Review session alerts
+
+Open **Alerts** in a controlled session to see bursts of file changes, sustained CPU or memory use, repeated tool failures and possible tool loops. Tool alerts require the [MCP proxy](docs/mcp-proxy.md). Follow a file or tool alert to the event that triggered it. These [local rules](docs/alerts.md) never pause a command, stop it or undo changes.
+
+To try two alerts offline, run this from the repository root with the service running.
+
+```sh
+project=$(mktemp -d)
+.venv/bin/python -m agentlens --workspace "$project" run -- \
+  "$PWD/.venv/bin/python" -I "$PWD/scripts/demo_proxy.py" --alerts
+```
+
+The demo intentionally retries a missing session and repeats a read-only query. After it exits, open **Alerts** or run `.venv/bin/python -m agentlens events SESSION_ID --alerts` with the returned ID.
 
 ## Connect an MCP client
 
