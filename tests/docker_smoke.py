@@ -129,6 +129,19 @@ async def check():
 asyncio.run(check())
 """)
         assert "Verified recovery" in cli("undo", *pair, answer="yes\n")
+        before = json.loads(cli("storage"))["used_bytes"]
+        execute("python", "-I", "-c", """
+import hashlib
+from pathlib import Path
+data = b"unreferenced data"
+path = Path.home() / ".local/share/agentlens/blobs" / hashlib.sha256(data).hexdigest()
+path.write_bytes(data)
+""")
+        assert "Preview only" in cli("cleanup")
+        assert json.loads(cli("storage"))["used_bytes"] > before
+        assert "Cleanup complete" in cli("cleanup", "--apply", answer="yes\n")
+        assert json.loads(cli("storage"))["used_bytes"] == before
+        assert "+edited" in cli("diff", *pair)
         assert execute("cat", "note.txt") == "original"
         print("Container session, persisted checkpoints and undo passed")
     except Exception:

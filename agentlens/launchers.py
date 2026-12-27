@@ -30,6 +30,11 @@ class Project:
 class Program:
     path: Path
     identity: os.stat_result
+    entry: Path
+
+    @property
+    def node_script(self):
+        return self.path.suffix in {".js", ".cjs", ".mjs"}
 
     def check(self):
         try:
@@ -43,7 +48,7 @@ class Program:
 
 
 class Launchers:
-    def __init__(self, data, stack, workspaces=(), overrides=()):
+    def __init__(self, data, stack, workspaces=(), overrides=(), *, match_node_scripts=False):
         self.projects = {}
         for workspace in workspaces:
             path, _ = store_paths(workspace, data)
@@ -63,18 +68,25 @@ class Launchers:
         # Ignore relative PATH entries. Discovery must never run a candidate.
         search = os.pathsep.join(p for p in os.get_exec_path() if os.path.isabs(p))
         excluded = [Path(data).expanduser().resolve(), *(p.path for p in self.projects.values())]
-        self.programs = {}
-        for key in PROFILES:
+
+        def find(key):
             candidate = explicit.get(key) or shutil.which(key, path=search)
             if not candidate:
-                continue
+                return None
             path = Path(candidate).resolve()
             if (not path.is_file() or not os.access(path, os.X_OK)
                     or any(path.is_relative_to(folder) for folder in excluded)):
                 if key in explicit:
                     raise Refused(f"Expected an executable outside the workspace and store for {key}")
-                continue
-            self.programs[key] = Program(path, path.stat())
+                return None
+            return Program(path, path.stat(), Path(candidate))
+
+        self.programs = {key: program for key in PROFILES if (program := find(key))}
+        self.node = find("node") if match_node_scripts else None
+        if match_node_scripts and not self.node:
+            raise Refused("--match-node-scripts requires node on an absolute PATH outside approved workspaces and storage")
+        if self.node and any(os.path.samestat(p.identity, self.node.identity) for p in self.programs.values()):
+            raise Refused("Register the CLI entry script instead of the Node runtime")
 
     def catalog(self):
         return {
@@ -84,6 +96,8 @@ class Launchers:
                 for key, (name, _) in PROFILES.items()
             ],
             "workspaces": list(self.projects),
+            "node_scripts": [PROFILES[key][0] for key, program in self.programs.items()
+                             if program.node_script] if self.node else None,
         }
 
     def prepare(self, agent, workspace, prompt):

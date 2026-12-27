@@ -52,7 +52,7 @@ class LocalAccess:
         if len(auth) != 1 or not secrets.compare_digest(auth[0].encode(), b"Bearer " + self.browser):
             return False
         return method == "GET" or (method == "POST" and re.fullmatch(
-            r"/api/(demo|sessions/[0-9]+/(?:stop|pause|resume)|(?:recovery|launch)-plans(/[a-f0-9]{64}/execute)?)", path
+            r"/api/(demo|sessions/[0-9]+/(?:stop|pause|resume)|(?:recovery|launch|cleanup)-plans(/[a-f0-9]{64}/execute)?)", path
         ))
 
     async def __call__(self, scope, receive, send):
@@ -90,7 +90,7 @@ def make_app(supervisor, port, token, launchers):
     browser_token = secrets.token_hex(32)
     app.add_middleware(LocalAccess, port=port, token=token, browser_token=browser_token)
     add_dashboard(app, supervisor, browser_token, launchers)
-    discovery = Discovery(launchers.programs)
+    discovery = Discovery(launchers.programs, node=launchers.node)
     data = supervisor.data
 
     @app.exception_handler(Refused)
@@ -201,13 +201,13 @@ def make_app(supervisor, port, token, launchers):
     return app
 
 
-def serve(data, port, workspaces=(), overrides=()):
+def serve(data, port, workspaces=(), overrides=(), *, match_node_scripts=False):
     import uvicorn
 
     if not 1 <= port <= 65535:
         raise Refused("Port must be between 1 and 65535")
     with ExitStack() as stack:
-        launchers = Launchers(data, stack, workspaces, overrides)
+        launchers = Launchers(data, stack, workspaces, overrides, match_node_scripts=match_node_scripts)
         supervisor = stack.enter_context(Supervisor(data))
         token = secrets.token_hex(32)
         credentials = supervisor.data / "service.token"

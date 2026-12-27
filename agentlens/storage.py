@@ -13,6 +13,13 @@ from .workspace import DIR_FLAGS, Refused, Version, digest, read_file, scan
 
 BUDGET = 1024**3
 
+RELEASE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS released_checkpoints (
+    checkpoint_id INTEGER PRIMARY KEY REFERENCES checkpoints(id),
+    released TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS checkpoints (
     id INTEGER PRIMARY KEY,
@@ -63,7 +70,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS session_events ON events(session_id, id);
 CREATE INDEX IF NOT EXISTS session_alerts ON events(session_id, id) WHERE kind='alert';
-"""
+""" + RELEASE_SCHEMA
 
 
 class OutsideCoverage(Refused):
@@ -111,6 +118,8 @@ class History:
         ).fetchone()
         if row is None:
             raise Refused(f"No checkpoint {number} for this workspace")
+        if row[0] == "null":
+            raise Refused(f"Checkpoint {number} was released during storage cleanup")
         files = {path: Version(**v) for path, v in json.loads(row[0]).items()}
         return Checkpoint(number, files, json.loads(row[1]))
 
@@ -195,7 +204,8 @@ class Store(WorkspaceHistory):
 
     def history(self):
         return self.db.execute(
-            "SELECT id, created FROM checkpoints WHERE workspace=? ORDER BY id",
+            "SELECT id, created FROM checkpoints WHERE workspace=? "
+            "AND id NOT IN (SELECT checkpoint_id FROM released_checkpoints) ORDER BY id",
             (self.workspace,),
         )
 

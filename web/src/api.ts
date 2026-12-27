@@ -17,6 +17,7 @@ export type Session = {
 }
 
 export type Activity = {
+  released: number
   id: number
   kind: string
   path: string | null
@@ -29,6 +30,7 @@ export type Activity = {
 }
 
 export type Summary = {
+  released: number
   files: number
   points: number
   tool_calls: number | null

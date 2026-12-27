@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 
+from . import cleanup
 from .activity import record, session_rows
 from .recovery import apply_undo, changes, prepare_undo
 from .storage import History, database, open_store
@@ -49,6 +50,10 @@ class Connect(BaseModel):
 
 class Preview(BaseModel):
     event_id: int
+
+
+class CleanupPreview(BaseModel, extra="forbid"):
+    session_id: int | None = Field(default=None, gt=0, le=2**63 - 1, strict=True)
 
 
 class LaunchPreview(BaseModel, extra="forbid"):
@@ -113,6 +118,23 @@ def add_dashboard(app, supervisor, browser_token, launchers):
     data = supervisor.data
     static = Path(__file__).with_name("static")
     links, plans, launches = Tickets(), Tickets(), Tickets()
+    cleanups = Tickets()
+
+    @app.get("/api/storage")
+    def storage():
+        return cleanup.usage(data)
+
+    @app.post("/api/cleanup-plans")
+    def preview_cleanup(body: CleanupPreview):
+        plan = cleanup.preview(data, body.session_id)
+        return {"id": cleanups.issue(plan, plan.deadline), **plan.summary}
+
+    @app.post("/api/cleanup-plans/{key}/execute")
+    def execute_cleanup(key: str, body: Confirmation):
+        plan = cleanups.take(key)
+        if not body.confirm:
+            return {"removed": False}
+        return {"removed": True, **cleanup.execute(data, plan)}
 
     @app.get("/")
     def index():
@@ -170,13 +192,16 @@ def add_dashboard(app, supervisor, browser_token, launchers):
                 raise HTTPException(404, "Session not found")
             latest, raw = row
             skipped = sorted(json.loads(raw or "{}").items())
-            files, points, calls = db.execute(
+            files, points, released, calls = db.execute(
                 "SELECT COUNT(DISTINCT CASE WHEN kind IN ('created','modified','deleted') "
                 "THEN path END), COUNT(DISTINCT CASE WHEN kind IN ('baseline','observed','final') "
-                "THEN after_id END), CASE WHEN SUM(kind='mcp_connected') > 0 "
+                "AND after_id NOT IN (SELECT checkpoint_id FROM released_checkpoints) "
+                "THEN after_id END), COUNT(DISTINCT CASE WHEN kind IN ('baseline','observed','final') "
+                "AND after_id IN (SELECT checkpoint_id FROM released_checkpoints) THEN after_id END), "
+                "CASE WHEN SUM(kind='mcp_connected') > 0 "
                 "THEN SUM(kind='mcp_call') END FROM events WHERE session_id=?", (number,),
             ).fetchone()
-            return {"files": files, "points": points, "latest": latest, "excluded": len(skipped),
+            return {"files": files, "points": points, "released": released, "latest": latest, "excluded": len(skipped),
                     "tool_calls": calls, "skipped": skipped[offset:offset + limit]}
 
     @app.get("/api/events/{number}/diff")

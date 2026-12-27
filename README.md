@@ -2,7 +2,7 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M6.5 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
+**M6.7 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
 
 Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm undo in the local dashboard or terminal. A [read-only MCP server](docs/mcp.md) lets a local client inspect one workspace. No model key or AI account is required.
 
@@ -64,7 +64,15 @@ These are experimental non-interactive profiles. CLI versions, sign-in and tool 
 
 Open **Processes** in the top bar to see possible Codex, Claude Code and Gemini CLI processes outside controlled sessions. The panel refreshes while open. It shows the PID, Linux process status, CPU and memory. CPU needs two samples. You can also request one snapshot with `python3 -m agentlens processes`.
 
-The list is read-only. AgentLens checks executable identities and exact process names for the service user. Name matches can be ambiguous and scripts running under an interpreter may be missed. The scan does not read command arguments or store process history. In Docker it sees processes inside the container.
+The list is read-only. By default, AgentLens checks executable identities and exact process names for the service user without reading command arguments. Name matches can be ambiguous. No discovery history is saved. In Docker the list covers processes inside the container.
+
+Some npm-installed CLIs appear as `node`. To [include registered Node scripts](docs/processes.md), start the native service with the following option. Keep any existing workspace grants and executable overrides you still need.
+
+```sh
+.venv/bin/python -m agentlens serve --match-node-scripts
+```
+
+This opts into comparing the Node launch name and first script argument against known paths. The scanner stops before later task arguments. Open **Processes** and expand the matching status to see which CLI profiles are eligible. A script match grants no controls or file access.
 
 To try the controls without a model, click **Run demo**, then **Pause** while the mock agent runs. Check **Activity** for the pause event. Select **Resume** to continue or **Stop** to request termination. The CLI accepts the AgentLens **session ID** shown in the dashboard. For example, for session 7 you can run
 
@@ -233,8 +241,27 @@ python3 -m agentlens --workspace "$project" export 1 note.txt "$HOME/note.origin
 - The scanner includes untracked files. It skips symbolic links, files with multiple hard links, special files, and [excluded names](agentlens/workspace.py) such as `.git`, `.env`, and `node_modules`. Review the exclusions before using sensitive projects. Backups are unencrypted.
 - The default store is `~/.local/share/agentlens`. To change it, pass `--data-dir /private/path` before the command each time. Use a dedicated directory outside the workspace with mode `0700`.
 - Add optional exclusions in `exclude.txt` inside the store, one UTF-8 filename pattern per line. For example, put `*.sqlite` and `private` on separate lines. Each pattern matches a file or directory name at any depth. Slashes are rejected. The built-in rules stay active. Check **Exclusions** after a snapshot. New rules leave previously stored content intact.
-- Limits are 10 MiB per file, 10,000 files per checkpoint, and 1 GiB of stored content. A failed scan can leave unreferenced content. There is no automatic cleanup yet.
+- Limits are 10 MiB per file, 10,000 files per checkpoint, and 1 GiB of stored content. A failed scan can leave unreferenced content. AgentLens never deletes history automatically.
 - Keep other editors, builds, and agents idle during recovery. AgentLens checks for intervening edits but cannot lock out external writers. It restores file contents and basic permission bits. Ownership, timestamps, ACLs, and extended attributes are outside this preview's scope.
+
+### Manage local storage
+
+Open **Local storage** at the bottom of the sessions sidebar. Review the content budget, database size and available checkpoints across all workspaces. Finish all controlled sessions before cleanup.
+
+| Option | Effect after confirmation |
+| --- | --- |
+| **Review unused content** | Remove verified files that no checkpoint references. All checkpoints remain available. |
+| **Review session** | Permanently release eligible checkpoints from the selected session. File events remain visible. Diffs, exports and undo that need a released checkpoint become unavailable. |
+
+These commands show usage and previews without applying changes. Substitute the ID of an ended session for `SESSION_ID`.
+
+```sh
+python3 -m agentlens storage
+python3 -m agentlens cleanup
+python3 -m agentlens cleanup --session SESSION_ID
+```
+
+Add `--apply` to a cleanup command to review the plan again and confirm with `yes`. [Check the cleanup rules](docs/storage.md) and export anything you might need before releasing checkpoints. Workspace files stay unchanged.
 
 ### Back up data, clean up or uninstall
 
@@ -252,7 +279,7 @@ With the service dependencies installed, run the full suite. Integration tests b
 
 For just the standard-library checkpoint tests, run `python3 -m unittest discover -s tests -p test_checkpoints.py`.
 
-For the optional browser smoke test, build the dashboard first. The test starts its own service with disposable storage.
+For the optional browser smoke test, build the dashboard first and keep `node` on PATH. The test starts its own service with disposable storage and a local Node fixture.
 
 ```sh
 .venv/bin/python -m pip install playwright
@@ -279,6 +306,8 @@ The [M4 validation record](docs/validation.md) covers an authenticated non-inter
 | --- | --- |
 | [Product scope](docs/product-scope.md) | Target users, first release features, limitations, and acceptance scenarios |
 | [Architecture](docs/architecture.md) | Components, data flow, snapshots, and recovery constraints |
+| [Process discovery](docs/processes.md) | Read-only matches, npm entry points and privacy limits |
+| [Storage management](docs/storage.md) | Usage, cleanup previews, shared content and interrupted cleanup |
 | [Read-only MCP](docs/mcp.md) | Workspace selection, tool arguments, preview privacy and Inspector tests |
 | [Validation](docs/validation.md) | Live CLI fixture, mock acceptance checks, timing and dependency notices |
 | [Docker and CI/CD](docs/docker.md) | Container workflows, platform limits, tests, and versioned image publishing |

@@ -59,7 +59,9 @@ def event_rows(data, number, after, limit, before=None, files=False, tools=False
     with database(data) as db:
         db.row_factory = sqlite3.Row
         rows = db.execute(
-            "SELECT * FROM events WHERE id>? AND (? IS NULL OR session_id=?) "
+            "SELECT events.*, EXISTS(SELECT 1 FROM released_checkpoints "
+            "WHERE checkpoint_id IN (events.before_id, events.after_id)) AS released "
+            "FROM events WHERE id>? AND (? IS NULL OR session_id=?) "
             "AND (? IS NULL OR id<?) AND (?=0 OR kind IN ('created','modified','deleted')) "
             "AND (?=0 OR kind='mcp_call') "
             "AND (?=0 OR kind='alert') "

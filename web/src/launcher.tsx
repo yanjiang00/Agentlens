@@ -6,6 +6,7 @@ import { Dialog } from './dialogs'
 export type Catalog = {
   agents: {id: string, name: string, path: string | null}[]
   workspaces: string[]
+  node_scripts: string[] | null
 }
 type Launch = {id: string, name: string, root: string, argv: string[], capture_output: boolean}
 

@@ -5,6 +5,7 @@ import { ArrowRight, Boxes, ChevronRight, CircleCheck, CircleHelp, Clock3, Cpu, 
 import { api, clock, connect, follow, newest, state, timestamp, type Activity, type Session, type Summary } from './api'
 import { Dialog } from './dialogs'
 import { Processes } from './processes'
+import { Storage } from './storage'
 import { AgentChoices, Launcher, type Catalog } from './launcher'
 import { Pager, Timeline } from './activity'
 import './styles.css'
@@ -157,6 +158,9 @@ function SessionView({id, onControl}: {id: number, onControl: (row: Session) => 
         {unit && s.ended && <small>last sample</small>}
       </div>)}</div>
     {s.sample_error && <p className="warning">{s.sample_error}</p>}
+    {!!summary?.released && <p className="warning">
+      Storage cleanup released {summary.released} {summary.released === 1 ? 'checkpoint' : 'checkpoints'}.
+      Affected file changes no longer support diffs or undo.</p>}
     <Timeline session={s} summary={summary} revision={revision}
       done={text => {setNotice(text); refresh()}} />
     {stop && <Dialog title={stop + ' ' + s.name + '?'} close={() => setStop(undefined)}>
@@ -179,6 +183,7 @@ function Dashboard() {
   const [busy, setBusy] = useState(false)
   const [help, setHelp] = useState(false)
   const [processes, setProcesses] = useState(false)
+  const [storage, setStorage] = useState<number>()
   const [catalog, setCatalog] = useState<Catalog>()
   const [launch, setLaunch] = useState<string>()
   const [menu, setMenu] = useState(false)
@@ -222,8 +227,10 @@ function Dashboard() {
     <aside className={menu ? 'open' : ''}>
       <Brand /><button className="icon dismiss" onClick={() => setMenu(false)} aria-label="Close sessions"><X /></button>
       <SessionList rows={rows || []} selected={id} select={select} pages={pages} paginate={paginate} />
-      <div className="service"><Database /><div>Local service
-        <small><i className={online ? 'running' : 'unknown'} />{online ? 'Connected' : 'Connecting…'}</small></div></div>
+      <button className="service" disabled={!online} onClick={() => {setStorage(id); setMenu(false)}}>
+        <Database /><span>Local storage
+          <small><i className={online ? 'running' : 'unknown'} />{online ? 'Connected' : 'Connecting…'}</small>
+        </span><ChevronRight /></button>
     </aside>
     <div className="content">
       <header className="top">
@@ -264,7 +271,8 @@ function Dashboard() {
       paginate([newest])
       select(number)
     }} />}
-    {processes && <Processes close={() => setProcesses(false)} />}
+    {processes && <Processes scripts={catalog?.node_scripts} close={() => setProcesses(false)} />}
+    {storage !== undefined && <Storage session={storage} close={() => setStorage(undefined)} />}
     {help && <Dialog title="Using AgentLens" close={() => setHelp(false)}><section><Help /></section></Dialog>}
   </div>
 }

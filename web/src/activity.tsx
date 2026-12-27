@@ -12,6 +12,7 @@ const labels: Record<string, string> = {
   baseline: 'Baseline saved', observed: 'Checkpoint saved', final: 'Final checkpoint',
   preparing: 'Preparing session', running: 'Process started', exited: 'Process exited',
   restored: 'Undo verified', degraded: 'Protection degraded', coverage_changed: 'Coverage changed',
+  released: 'Checkpoints released',
   mcp_connected: 'MCP proxy started', mcp_closed: 'MCP proxy closed',
   mcp_transport_error: 'MCP transport error',
   paused: 'Session paused', resumed: 'Session resumed', pause_interrupted: 'Pause interrupted',
@@ -67,9 +68,10 @@ function Row({event, inspect, review}: {
     <span>{file && <span className={'badge ' + kind}>{kind}</span>}</span>
     <span className="pair">{before_id && <>#{before_id} <ArrowRight /></>}{after_id && '#' + after_id}</span>
     <time>{timestamp(created)}</time>
-    {file && <span className="view">View diff <ChevronRight /></span>}
+    {file && (event.released ? <span className="muted">Released</span> :
+      <span className="view">View diff <ChevronRight /></span>)}
   </>
-  return file ? <button className="row" onClick={inspect}>{body}</button> :
+  return file && !event.released ? <button className="row" onClick={inspect}>{body}</button> :
     <div className="row">{body}</div>
 }
 

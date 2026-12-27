@@ -1,6 +1,6 @@
 # Architecture draft
 
-The [M6.5 preview](../README.md) implements controlled sessions, live observation, [local alerts](alerts.md), diffs and recovery. The CLI supports ordered multi-file recovery and export. The dashboard can discover local processes, pause controlled sessions, display optional process output, inspect proxied tools and confirm recovery one file at a time. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
+The [M6.7 preview](../README.md) implements controlled sessions, live observation, [local alerts](alerts.md), diffs, recovery and [storage management](storage.md). The CLI supports ordered multi-file recovery and export. The dashboard can [discover local processes](processes.md), pause controlled sessions, display optional process output, inspect proxied tools and confirm recovery one file at a time. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 
@@ -67,6 +67,8 @@ Session states include `preparing / running / paused / stopping / exited / faile
 
 [Discovery](../agentlens/discovery.py) runs on demand. It skips processes with another effective UID and members of active controlled Linux sessions. An executable match uses the device and inode of a registered CLI. The fallback compares the Linux process name to a known CLI name. CPU deltas use the PID and kernel start ticks to isolate samples across PID reuse. No discovery rows are stored in SQLite. An external match grants no process control.
 
+With `serve --match-node-scripts`, discovery also checks processes whose executable matches the Node runtime found at startup. The launcher retains both the registered entry path and its resolved target. An unbuffered comparison checks up to two NUL-terminated fields in `/proc/PID/cmdline`, stopping on the first mismatch or after 4,096 bytes per field. Only a known, unambiguous entry path can produce a `script` match. The scanner checks the registered target and alias again and never opens a path supplied by a process. The default scan leaves command lines alone. The `node_scripts` field of `GET /api/agents` is null when disabled and lists eligible profile names when enabled.
+
 Pause requires a live controlled leader and the original boot ID and start ticks. The supervisor checks Linux session membership and process identity, rejects already stopped members and opens a pidfd for each target. A [helper](../agentlens/_pause.py) receives the descriptors and sends SIGSTOP. The supervisor verifies the member set and stopped states before publishing `paused`. A failed check releases the pause. The service refuses pause if the necessary Linux interfaces are unavailable.
 
 The helper sends SIGCONT when its control pipe closes, including on supervisor exit. The supervisor holds duplicate handles while paused so it can also release a group after helper loss. A changed membership or unexpected resume ends the pause and records `pause_interrupted`. Stop queues termination before releasing a pause. A simultaneous loss of both processes or a permissions change may require manual intervention. This mechanism cannot freeze detached OS sessions, remote operations or elapsed time. The file observer and workspace reservation stay active.
@@ -106,6 +108,12 @@ Persist data in this order: write temporary content files → flush and atomical
 
 Store capture start and end times. A multi-file scan of an active workspace is not an atomic point-in-time snapshot. Mark a capture complete only when individual checks succeed with no coverage omissions, without claiming application-level consistency.
 
+### Releasing content
+
+[Cleanup](../agentlens/cleanup.py) takes the same directory lock as capture and recovery. It builds a store-wide set of references from checkpoint manifests. Session cleanup considers only the selected session's published checkpoints. All recovery references and references from other sessions take precedence. Preview releases the lock before asking for confirmation. Execution starts a fresh write transaction under the lock, rechecks eligibility and candidate identity, and verifies each candidate against its content digest.
+
+Release preserves the checkpoint ID, workspace, timestamps and exclusions. SQLite records the ID in `released_checkpoints`, replaces the manifest with JSON `null` and appends a `released` event in one transaction. Reading a released checkpoint fails explicitly. Only after commit can content files be unlinked. The lock stays held through the directory sync. An interrupted unlink leaves unused content that a new preview can find.
+
 ## 4. Recovery protocol
 
 Expose two distinct operations:
@@ -144,6 +152,9 @@ Session and event lists accept `after` (exclusive numeric cursor, default 0) and
 | --- | --- |
 | `POST /api/sessions` | Submit JSON such as `{"workspace":"/absolute/project","argv":["python3","task.py"]}` and receive the session |
 | `GET /api/sessions` | List session history and sampled resources |
+| `GET /api/storage` | Report content budget, usage, database bytes, checkpoint counts and active sessions |
+| `POST /api/cleanup-plans` | Preview unused content with `{}` or eligible session checkpoints with `{"session_id":1}` |
+| `POST /api/cleanup-plans/{key}/execute` | Consume a two-minute, single-use plan with an explicit boolean `confirm` |
 | `GET /api/processes` | Sample external CLI matches for the current service user |
 | `POST /api/sessions/{id}/pause` | Pause a controlled session after verifying its leader and members |
 | `POST /api/sessions/{id}/resume` | Release a pause owned by the current supervisor |

@@ -78,6 +78,8 @@ def parser():
     cli.add_argument("--port", type=int, default=8765, help="local service port (default 8765)")
     commands = cli.add_subparsers(dest="command", required=True)
     service = commands.add_parser("serve", help="run the local session service")
+    service.add_argument("--match-node-scripts", action="store_true",
+                         help="opt in to checking Node command prefixes for registered CLI scripts")
     service.add_argument("--allow-workspace", action="append", type=Path, default=[],
                          help="allow dashboard agent launches in this trusted directory (repeatable)")
     service.add_argument("--agent-path", action="append", default=[], metavar="NAME=PATH",
@@ -111,6 +113,10 @@ def parser():
     commands.add_parser("demo", help="run a mock agent in a disposable workspace")
     commands.add_parser("snapshot", help="capture the workspace")
     commands.add_parser("history", help="list checkpoints and recovery results")
+    commands.add_parser("storage", help="show local content and database usage as JSON")
+    cleanup = commands.add_parser("cleanup", help="preview unused content across the store")
+    cleanup.add_argument("--session", type=int, help="instead release eligible checkpoints of one ended session")
+    cleanup.add_argument("--apply", action="store_true", help="ask for confirmation after the preview")
     diff = commands.add_parser("diff", help="compare two checkpoints")
     restore = commands.add_parser("undo", help="preview and confirm undo for selected files")
     for command in (diff, restore):
@@ -187,7 +193,8 @@ def main():
         except ModuleNotFoundError as exc:
             raise Refused("Install the service dependencies from requirements.txt") from exc
         try:
-            serve(args.data_dir, args.port, args.allow_workspace, args.agent_path)
+            serve(args.data_dir, args.port, args.allow_workspace, args.agent_path,
+                  match_node_scripts=args.match_node_scripts)
         except KeyboardInterrupt:
             return
         return
@@ -196,6 +203,28 @@ def main():
         return
     if args.command == "demo":
         demo()
+        return
+    if args.command in {"storage", "cleanup"}:
+        from . import cleanup
+        if args.command == "storage":
+            print(json.dumps(cleanup.usage(args.data_dir), indent=2))
+            return
+        plan = cleanup.preview(args.data_dir, args.session)
+        print(json.dumps(plan.summary, indent=2))
+        if not (plan.summary["blobs"] or plan.summary["checkpoints"]):
+            print("Nothing eligible for cleanup.")
+        elif not args.apply:
+            print("Preview only. Add --apply to review and confirm.")
+        else:
+            print(f"Store {str(args.data_dir.expanduser().resolve())!r}")
+            warning = ("Permanently release the listed checkpoints. Their diffs, exports and undo "
+                       "will be unavailable.\n" if args.session is not None else
+                       "Permanently delete unreferenced content across all workspaces.\n")
+            if confirm(warning):
+                result = cleanup.execute(args.data_dir, plan)
+                print(f"Cleanup complete. Removed {result['blobs']} files ({result['bytes']} bytes).")
+            else:
+                print("Cancelled. Storage unchanged.")
         return
     with open_store(args.workspace, args.data_dir) as (root, store):
         for message in reconcile(root, store):

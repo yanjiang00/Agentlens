@@ -119,6 +119,50 @@ class ServiceTests(unittest.TestCase):
             finally:
                 external.terminate()
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for the npm-style process fixture")
+    def test_external_node_script_opt_in_and_privacy(self):
+        install = self.root.parent / "local tools"
+        install.mkdir()
+        # A separate runtime inode keeps the opt-in check scoped to this fixture.
+        node = install / "node"
+        shutil.copy(shutil.which("node"), node)
+        script = install / "entry point.mjs"
+        script.write_text("#!/usr/bin/env node\nsetTimeout(() => {}, 25000)\n")
+        script.chmod(0o700)
+        alias = install / "gemini"
+        alias.symlink_to(script)
+        env = {**os.environ, "PATH": str(install)}
+        self.shutdown(self.server)
+        self.start_service(env=env)
+        with subprocess.Popen([alias, "PRIVATE_NODE_TASK"], env=env, start_new_session=True) as external:
+            try:
+                self.assertIsNone(self.api("agents")["node_scripts"])
+                self.assertNotIn(external.pid, [row["pid"] for row in self.api("processes")])
+                self.shutdown(self.server)
+                self.start_service("--match-node-scripts", env=env)
+                browser = self.browser()
+                self.assertEqual(self.api("agents")["node_scripts"], ["Gemini CLI"])
+                managed = self.cli_json("run", "--", alias, "CONTROLLED_TASK")
+                try:
+                    found = {row["pid"]: row for row in self.api("processes", headers=browser)}
+                    self.assertNotIn(managed["pid"], found)
+                    row = found[external.pid]
+                    self.assertEqual((row["name"], row["match"]), ("Gemini CLI", "script"))
+                    self.assertEqual(set(row), {"name", "match", "pid", "status", "cpu_percent", "rss_bytes"})
+                    time.sleep(.3)
+                    result = self.cli_json("processes")
+                    self.assertNotIn("PRIVATE_NODE_TASK", str(result))
+                    self.assertNotIn(str(install), str(result))
+                    self.assertNotIn(managed["pid"], [r["pid"] for r in result])
+                    self.assertIsNotNone(next(r["cpu_percent"] for r in result if r["pid"] == external.pid))
+                    self.api(f"processes/{external.pid}/stop", {}, headers=browser, status=403)
+                    self.assertIsNone(external.poll())
+                    self.assertNotIn(b"PRIVATE_NODE_TASK", (self.data / "history.sqlite3").read_bytes())
+                finally:
+                    self.cli_json("stop", str(managed["id"]))
+            finally:
+                external.terminate()
+
     def test_proxy_zero_calls_and_event_filters(self):
         entry = Path(__file__).resolve().parents[1] / "scripts" / "agentlens_cli.py"
         row = self.cli_json("run", "--", sys.executable, "-I", entry, "--data-dir", self.data,
@@ -133,6 +177,47 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(summary["tool_calls"], 0)
         self.assertEqual(self.api(f"events?session_id={number}&tools=true", headers=browser), [])
         self.api("events?files=true&tools=true", headers=browser, status=422)
+
+    def test_storage_and_confirmed_cleanup_keep_history_and_invalidate_undo(self):
+        browser = self.browser()
+        note = self.root / "note"
+        note.write_text("before")
+        row = self.cli_json("run", "--", sys.executable, "-I", "-c",
+                            "from pathlib import Path; Path('note').write_text('after')")
+        number = row["id"]
+        for _ in range(150):
+            if self.api(f"sessions/{number}")["ended"]:
+                break
+            time.sleep(.05)
+        event, = self.api(f"events?session_id={number}&files=true")
+        undo = self.api("recovery-plans", {"event_id": event["id"]}, headers=browser)
+        self.api("storage", headers={}, status=403)
+        self.assertEqual(self.api("storage", headers=browser)["used_bytes"], 11)
+        body = {"session_id": number}
+        self.api("cleanup-plans", body, headers={}, status=403)
+        self.api("cleanup-plans", {"path": "note"}, headers=browser, status=422)
+        plan = self.api("cleanup-plans", body, headers=browser)
+        self.assertEqual(plan["bytes"], 11)
+        path = f"cleanup-plans/{plan['id']}/execute"
+        self.api(path, {"confirm": "yes"}, headers=browser, status=422)
+        self.api(path, {"confirm": False}, headers=browser)
+        self.api(path, {"confirm": True}, headers=browser, status=409)
+        self.assertEqual(self.api("storage")["used_bytes"], 11)
+        plan = self.api("cleanup-plans", body, headers=browser)
+        path = f"cleanup-plans/{plan['id']}/execute"
+        self.api(path, {"confirm": True}, headers=browser)
+        self.api(path, {"confirm": True}, headers=browser, status=409)
+        self.api(f"recovery-plans/{undo['id']}/execute", {"confirm": True}, headers=browser, status=409)
+        self.assertEqual(note.read_text(), "after")
+        self.shutdown(self.server)
+        self.start_service()
+        self.assertEqual(self.api("storage")["used_bytes"], 0)
+        self.assertEqual(self.api(f"sessions/{number}/summary")["points"], 0)
+        self.assertEqual(self.api(f"sessions/{number}/summary")["released"], 2)
+        released, = self.api(f"events?session_id={number}&files=true")
+        self.assertTrue(released["released"])
+        self.api(f"events/{event['id']}/diff", status=409)
+        self.api(f"events/{event['id']}/original", status=409)
 
     def test_alert_filter_and_history_after_restart(self):
         browser = self.browser()

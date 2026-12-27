@@ -34,6 +34,8 @@ Stop active tasks first with `docker compose exec agentlens agentlens stop 1` or
 
 ## Open the dashboard
 
+The standard runtime image contains the prebuilt dashboard. Node runs only in the build stage. Use the native Linux service for [opt-in Node script matching](processes.md) on your host.
+
 The image includes the built React dashboard. The [dashboard override](../compose.dashboard.yaml) publishes port 8765 on host loopback only. Finish any active sessions before switching configurations because Compose can recreate the service.
 
 The **Processes** panel and `docker compose exec agentlens agentlens processes` see only the container's process namespace. For a controlled session inside the container, use `docker compose exec agentlens agentlens pause 7` or `docker compose exec agentlens agentlens resume 7` with its session ID. The default configuration does not require host PID access or privileged mode.

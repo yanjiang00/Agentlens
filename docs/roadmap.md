@@ -1,6 +1,6 @@
 # Development roadmap
 
-The [M6.5 technical preview](../README.md#review-session-alerts) adds local session alerts. The [M5 server](mcp.md) remains read-only. Publication remains pending.
+The [M6.7 technical preview](processes.md) adds opt-in Node script matching. The [M5 server](mcp.md) remains read-only. Publication remains pending.
 
 The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains in M6.
 
@@ -86,11 +86,23 @@ Show read-only local CLI matches, separate them from managed sessions and expose
 
 Acceptance covers identity checks, pre-existing stops, child processes, unstable membership, rollback, external resumption, guard loss, service interruption and stopping a paused session.
 
-### M6.5 Local session alerts (current preview)
+### M6.5 Local session alerts
 
 Flag bursts of file changes, repeated tool failures, possible loops and sustained CPU or memory use with [explainable rules](alerts.md). Keep alerts in local session history and let users inspect the triggering activity.
 
 Acceptance covers threshold boundaries, cooldowns, session isolation, sampling gaps, short-lived commands, CLI filtering, browser navigation and persisted alerts after restart.
+
+### M6.6 Local storage management
+
+Measure local content and database usage. Preview unused content or release eligible checkpoints of one completed session after explicit confirmation. Preserve the activity log and every file version required by a retained checkpoint.
+
+Acceptance covers shared blobs, recovery references, stale plans, store locks, session state, integrity checks, cancellation, interrupted cleanup and the [dashboard and CLI workflows](storage.md).
+
+### M6.7 Discover registered Node scripts (current preview)
+
+Offer an opt-in check for npm-style CLI entry points. Match the runtime and a registered absolute script path, keep the process list read-only and preserve the default command-line privacy boundary.
+
+Acceptance covers real Node processes using local fixtures, npm-style symlinks, ambiguous registrations, replaced executables, prefix boundaries, controlled-session exclusion, browser refresh and omission of task arguments from results and history.
 
 ### Remaining work
 
@@ -98,9 +110,9 @@ Acceptance covers threshold boundaries, cooldowns, session isolation, sampling g
 | --- | --- | --- |
 | 1 | More real CLIs and interactive terminal adapters | Actual user scenarios and compatibility tests for each tool |
 | 2 | Additional MCP transports | A tested authentication, lifecycle and compatibility matrix for each transport |
-| 3 | Expand process discovery | Reliable evidence for interpreter-based installations without retaining arguments |
+| 3 | Expand process discovery to more runtimes and wrappers | Reliable entry-point evidence and a tested privacy boundary for each runtime |
 | 4 | macOS and Windows | Platform CI covering paths, file replacement, locking, permissions, and process control |
 | 5 | Per-task Git worktrees and conflict assistance | A demonstrated need for concurrent work on one project, with explicit merge and cleanup workflows |
-| 6 | Alert tuning, retention and safe cleanup | Real activity samples, storage-growth measurements and false-positive metrics |
+| 6 | Alert tuning and configurable retention | Real activity samples, storage-growth measurements and false-positive metrics |
 
 Separate worktrees separate working directories, but do not provide a process sandbox or eliminate eventual merge conflicts. AI summaries and local model integration are optional future work; core features continue to operate without calling language models.

@@ -72,7 +72,20 @@ aside {
 .sessions .folder { color: #c5cde3; font-size: 12px; font-weight: 420; margin: 4px 0 1px }
 aside small, .sessions p { font-size: 11.5px; color: #a5b1cd; font-weight: 430 }
 .sessions p { padding: 0 12px }
-.service { margin-top: auto; border-top: 1px solid #ffffff15; padding: 19px 24px; font-size: 13px; font-weight: 550; gap: 12px }
+button.service { margin-top: auto; color: white; text-align: left; background: transparent; border: 0;
+  border-radius: 0; border-top: 1px solid #ffffff15; padding: 19px 24px; font-size: 13px; font-weight: 550; gap: 12px }
+button.service:hover { background: #ffffff10 }
+.service svg:last-child { margin-left: auto }
+.storage .capacity { color: var(--muted); margin-top: 16px }
+.storage .capacity strong { font-size: 26px; color: #16213c; margin-right: 4px }
+.storage progress { width: 100%; accent-color: var(--accent); height: 12px }
+.storage .totals, .storage .totals span { display: flex; align-items: center; gap: 7px; flex-wrap: wrap }
+.storage .totals { justify-content: space-between; padding-bottom: 20px; margin-bottom: 20px; border-bottom: 1px solid var(--line) }
+.storage button { width: 100%; justify-content: start; text-align: left; gap: 14px; padding: 15px; margin: 12px 0 }
+.storage button svg { color: var(--accent) }
+.storage button svg:last-child { margin-left: auto }
+.storage small { display: block; color: var(--muted); font-weight: 400; margin-top: 4px }
+.storage code { margin-top: 10px; white-space: normal; overflow-wrap: anywhere }
 .service svg { color: #a5b1cd; width: 20px; height: 20px }
 .service small { display: flex; align-items: center; gap: 6px; margin-top: 3px }
 i { display: inline-block; flex: none; border-radius: 50%; width: 7px; height: 7px; background: #9daac1 }
@@ -84,6 +97,9 @@ i.failed,i.interrupted,i.stopping,i.unknown,i.paused { background: #f59956 }
 .process small { display: block; color: var(--muted); margin-top: 3px }
 .processes .note { padding: 14px 0 0; border-top: 1px solid var(--line) }
 .processes p { color: var(--muted) }
+.processes .script-status { margin: 14px 0; padding: 11px 14px; background: #f5f7fb; border-radius: 9px }
+.script-status summary { color: var(--accent); font-weight: 550 }
+.script-status p { font-size: 13px; margin-bottom: 0 }
 .top { background: white; border-bottom: 1px solid var(--line); padding: 0 36px; height: 72px; gap: 16px }
 .top button.primary svg { width: 15px; height: 15px }
 .crumb { color: var(--muted); font-size: 13px; margin-right: auto }

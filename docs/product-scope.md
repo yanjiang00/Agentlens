@@ -1,6 +1,6 @@
 # Product scope draft
 
-This document defines the v0.1 release goals. The [M6.5 preview](../README.md) includes export, selected-file CLI recovery, process discovery, controlled pause and resume, opt-in agent launches and live output, [local alerts](alerts.md), a [bounded non-interactive CLI validation](validation.md), [read-only MCP tools](mcp.md) and a [local stdio proxy](mcp-proxy.md).
+This document defines the v0.1 release goals. The [M6.7 preview](../README.md) includes [storage management](storage.md), export, selected-file CLI recovery, [process discovery](processes.md), controlled pause and resume, opt-in agent launches and live output, [local alerts](alerts.md), a [bounded non-interactive CLI validation](validation.md), [read-only MCP tools](mcp.md) and a [local stdio proxy](mcp-proxy.md).
 
 ## 1. Problem and audience
 
@@ -18,11 +18,12 @@ The initial product delivers controlled sessions and trustworthy file recovery. 
 | Process integration | Non-interactive child processes started by the launcher; mock agent first, then one validated real CLI |
 | Process information | PID, creation time, exit code, CPU, and memory; report child-process sampling failures separately |
 | Process control | Pause and resume verified members of a controlled Linux session. Request graceful termination before an explicit force stop |
-| External processes | Read-only executable and name matches, resource samples and OS status |
+| External processes | Read-only executable, name and optional Node script matches, resource samples and OS status |
 | File history | Pre-launch baseline, available versions after changes, and a final checkpoint; creation, modification, and deletion |
 | Renames | Display moves when supported by reliable events; otherwise represent them as deletion and creation |
 | History views | Sessions, timeline, coverage status, affected paths, and text diffs |
 | Session alerts | Explain file bursts, repeated proxied tool calls or failures, and sustained resource use. Leave intervention to the user |
+| Storage | Show local usage and preview manual cleanup. Preserve shared content, manual snapshots and recovery references |
 | Recovery | Stop controlled processes, select files and saved versions, preview, confirm, reject conflicts, and verify results |
 | Interface | CLI for launching and management, local web pages for approved launches, history, diffs, and recovery |
 

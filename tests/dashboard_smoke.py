@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 
-def exercise(page, cli, tmp):
+def exercise(page, cli, tmp, external):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     link = subprocess.check_output([*cli, "dashboard"], text=True).strip()
@@ -38,6 +39,17 @@ def exercise(page, cli, tmp):
     page.goto(link)
     page.get_by_role("button", name="External processes").click()
     page.get_by_text("Read only", exact=True).wait_for()
+    row = page.locator(".process").filter(has_text=f"PID {external.pid} · Node script match")
+    row.get_by_text("Gemini CLI", exact=True).wait_for()
+    assert not row.locator("button").count()
+    page.get_by_text("Node script matching is on", exact=True).click()
+    assert "PRIVATE_NODE_TASK" not in page.locator("dialog").inner_text()
+    page.set_viewport_size({"width": 360, "height": 820})
+    assert page.locator("dialog section").evaluate("node => node.scrollWidth <= node.clientWidth")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    external.terminate()
+    external.wait(timeout=5)
+    row.wait_for(state="detached")
     page.locator("dialog header button").click()
     page.get_by_role("button", name="Gemini CLI").click()
     assert page.locator("dialog button[aria-pressed=true]").inner_text().startswith("Gemini CLI")
@@ -131,6 +143,24 @@ def exercise(page, cli, tmp):
     assert (project / "report.txt").read_text() == "Create a report"
     assert not list((tmp / "first").iterdir())
     page.locator("dialog header button").click()
+    page.get_by_role("button", name="Local storage").click()
+    dialog.get_by_role("button", name="Review unused content").click()
+    dialog.get_by_text("Nothing eligible for cleanup.").wait_for()
+    dialog.get_by_role("button", name="Cancel").click()
+    dialog.get_by_role("button", name="Review session #").click()
+    dialog.get_by_text(str(project), exact=True).wait_for()
+    dialog.get_by_role("button", name="Cancel").click()
+    dialog.get_by_role("button", name="Review session #").click()
+    page.set_viewport_size({"width": 360, "height": 820})
+    dialog.get_by_text(str(project), exact=True).wait_for()
+    assert dialog.locator("section").evaluate("node => node.scrollWidth <= node.clientWidth")
+    dialog.get_by_role("button", name="Release checkpoints").click()
+    dialog.get_by_text("Cleanup complete.", exact=False).wait_for()
+    dialog.get_by_role("button", name="Close").click()
+    page.get_by_text("Released", exact=True).wait_for()
+    assert not page.get_by_role("button", name="report.txt").count()
+    assert (project / "report.txt").read_text() == "Create a report"
+    page.set_viewport_size({"width": 1280, "height": 800})
     page.get_by_role("button", name="New session").click()
     assert not capture.is_checked()
     dialog.get_by_label("Task").fill("Test the default output setting")
@@ -207,14 +237,26 @@ def main():
         first, second = Path(tmp) / "first", Path(tmp) / "second project"
         first.mkdir()
         second.mkdir()
-        for name in ("codex", "gemini"):
-            stub = Path(tmp) / name
-            stub.write_text("#!/bin/sh\nprintf '%s' \"$2\" > report.txt\n"
-                            "echo '<b>report</b>'\necho 'sample warning' >&2\n")
-            stub.chmod(0o700)
+        stub = Path(tmp) / "codex"
+        stub.write_text("#!/bin/sh\necho '<b>report</b>'\necho 'sample warning' >&2\n")
+        stub.chmod(0o700)
+        shutil.copy(shutil.which("node"), Path(tmp) / "node")
+        script = Path(tmp) / "entry.cjs"
+        script.write_text("""#!/usr/bin/env node
+if (process.argv[2] === '-p') {
+  require('node:fs').writeFileSync('report.txt', process.argv[3])
+  console.log('<b>report</b>')
+  console.error('sample warning')
+} else {
+  setTimeout(() => {}, 60000)
+}
+""")
+        script.chmod(0o700)
+        gemini = Path(tmp) / "gemini"
+        gemini.symlink_to(script)
+        env = {**os.environ, "TMPDIR": tmp, "PATH": tmp}
         server = subprocess.Popen([*cli, "serve", "--allow-workspace", first,
-                                   "--allow-workspace", second],
-                                  env={**os.environ, "TMPDIR": tmp, "PATH": tmp})
+                                   "--allow-workspace", second, "--match-node-scripts"], env=env)
         try:
             for _ in range(150):
                 if server.poll() is not None:
@@ -224,7 +266,12 @@ def main():
                         break
                 except ConnectionRefusedError:
                     time.sleep(.05)
-            exercise(browser.new_page(), cli, Path(tmp))
+            with subprocess.Popen([gemini, "PRIVATE_NODE_TASK"], cwd=tmp, env=env) as external:
+                try:
+                    exercise(browser.new_page(), cli, Path(tmp), external)
+                finally:
+                    if external.poll() is None:
+                        external.terminate()
             print("Dashboard smoke test passed")
         finally:
             browser.close()

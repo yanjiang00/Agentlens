@@ -1,5 +1,25 @@
 # Validation record
 
+## M6.7 Node script discovery
+
+On 2026-12-27 all 98 tests passed locally on Linux with each of Python 3.11, 3.12, 3.13 and 3.14.
+
+The [discovery tests](../tests/test_discovery.py) checked exact entry paths, aliases, ambiguous targets, changed scripts, runtime replacement, denied access and a bounded unbuffered read that stopped before a synthetic task. An in-memory stream recorded the final read position. The default configuration and wrong-runtime checks left the command line unopened.
+
+The [API fixture](../tests/test_api.py) used Node.js 22.23.3, a temporary executable `.mjs` script and an npm-style `gemini` symlink. A private copy of Node isolated the runtime identity. With matching off, the process was absent. With matching on, the CLI and dashboard could see the external process while the same command under supervision stayed out of the list. An external stop request was denied. The synthetic task marker was absent from discovery results and the history database.
+
+The TypeScript and Vite build passed. Chromium displayed the read-only script match at desktop and 360-pixel widths and removed it after the process exited. The same temporary `.cjs` installation also ran through the controlled launcher. The AMD64 Compose test passed with the default runtime image, which has no Node installation. These checks used local fixtures without a model request. The [example screenshot](processes.md#include-npm-style-installations) shows only a fixture process. No live Gemini, Claude or Codex session was required.
+
+## M6.6 storage checks
+
+On 2026-12-26 all 91 tests passed locally on Linux with each of Python 3.11, 3.12, 3.13 and 3.14.
+
+The [cleanup tests](../tests/test_cleanup.py) used disposable stores. They covered shared content across workspaces, manual snapshots, recovery references, older databases, duplicate manifest keys, unsafe directory entries, changed candidates, expired plans and lock contention. A simulated unlink failure left the release committed. The next unused-content preview found both leftover files, and a second cleanup removed them.
+
+In a separate capacity check, 128 distinct 64 KiB files filled 8 MiB. A manual snapshot and a session baseline shared those files. Rewriting 64 files brought usage to a temporary 12 MiB limit, which blocked another capture. The session preview estimated 4 MiB of savings. After confirmation, content usage measured 8 MiB and all 128 manual versions matched their original bytes. After restoring the fixture inputs, a new capture with three additional bytes succeeded. This test measured logical content size.
+
+The [API tests](../tests/test_api.py) confirmed that an outstanding undo plan could no longer write after its checkpoints were released. A service restart retained the activity events and release markers. The TypeScript and Vite build passed. Chromium exercised review, cancellation, confirmation, a 360-pixel viewport, and the released file row. The AMD64 Compose test created unused content, verified the preview left it intact and checked that a confirmed cleanup restored the previous usage while preserving the original diff.
+
 ## M6.5 session alert checks
 
 On 2026-12-26 the Linux suite passed 79 tests on each of Python 3.11, 3.12, 3.13 and 3.14. The [rule tests](../tests/test_alerts.py) used synthetic timestamps and process samples to check thresholds, cooldowns, pauses, missing samples, unrecognized names and session isolation. A short-lived command changed 100 files and exited with an error. Its file alert was recorded before session completion and protection remained healthy.

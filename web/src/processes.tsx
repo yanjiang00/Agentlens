@@ -6,13 +6,15 @@ import { Dialog } from './dialogs'
 type Match = {
   pid: number
   name: string
-  match: 'name' | 'executable'
+  match: 'name' | 'executable' | 'script'
   cpu_percent: number | null
   rss_bytes: number
   status: string
 }
 
-export function Processes({close}: {close: () => void}) {
+const evidence = {name: 'Name only', executable: 'Executable match', script: 'Node script match'}
+
+export function Processes({scripts, close}: {scripts?: string[] | null, close: () => void}) {
   const [rows, setRows] = useState<Match[]>()
   const [error, setError] = useState('')
   useEffect(() => {
@@ -40,11 +42,20 @@ export function Processes({close}: {close: () => void}) {
       {!rows && !error && <p>Checking local processes…</p>}
       {rows && !rows.length && <div className="empty">No external CLI matches found.</div>}
       {rows?.map(row => <div key={row.pid} className="process">
-        <div><strong>{row.name}</strong><small>PID {row.pid} · {row.match} match</small></div>
+        <div><strong>{row.name}</strong><small>PID {row.pid} · {evidence[row.match]}</small></div>
         <span className="badge">{row.status}</span>
         <span>{row.cpu_percent == null ? '—' : row.cpu_percent.toFixed(1) + '%'}<small>CPU</small></span>
         <span>{(row.rss_bytes / 1048576).toFixed(1)} MiB<small>Memory</small></span>
       </div>)}
+      {scripts !== undefined && <details className="script-status">
+        <summary>{scripts === null ? 'Node script matching is off' :
+          scripts.length ? 'Node script matching is on' : 'No registered Node scripts'}</summary>
+        {scripts === null ? <p>To include npm installations, start the service with
+          {' '}<strong>--match-node-scripts</strong>. This enables checks of the Node launch name and script path.</p> :
+          scripts.length ? <p>Checking Node launch names and registered script paths for {scripts.join(', ')}.
+            A script match is a hint. It cannot verify what code is running.</p> :
+          <p>Matching is enabled. Register an executable .js, .cjs or .mjs entry point and restart the service.</p>}
+      </details>}
       <div className="note"><Info />Refreshes while open. CPU needs two samples. Matches are not saved.</div>
     </section>
   </Dialog>
