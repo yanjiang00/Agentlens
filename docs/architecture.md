@@ -1,6 +1,6 @@
 # Architecture draft
 
-The [M6.7 preview](../README.md) implements controlled sessions, live observation, [local alerts](alerts.md), diffs, recovery and [storage management](storage.md). The CLI supports ordered multi-file recovery and export. The dashboard can [discover local processes](processes.md), pause controlled sessions, display optional process output, inspect proxied tools and confirm recovery one file at a time. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
+The [M6.9 preview](../README.md) implements controlled sessions, live observation, [configurable local alerts](alerts.md), diffs, recovery and [storage management](storage.md). Both the CLI and dashboard support [ordered multi-file recovery](batch-undo.md). The dashboard can [discover local processes](processes.md), pause controlled sessions, display optional process output and inspect proxied tools. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 
@@ -140,7 +140,7 @@ After a restart, inspect unfinished recovery journals and actual file contents. 
 
 The service listens on `127.0.0.1:8765` by default. Each startup creates a fresh bearer token in `service.token` in the private data directory. The CLI reads it automatically and sends `Authorization: Bearer <token>`. Anyone with this token can start commands with the service user's privileges. All requests must provide the matching loopback Host including the port. If supplied, Origin must match the service's HTTP origin.
 
-The public page and assets contain no workspace data. The `dashboard` command requests a single-use ticket valid for 60 seconds. The browser removes the ticket from the URL fragment and exchanges it for a separate service-scoped bearer token stored in `sessionStorage`. This credential allows reads, the fixed demo, controlled pause, resume and stop requests, confirmed recovery and explicitly enabled profile launches. Only the CLI credential permits arbitrary launches or link issuance. Browser WebSockets offer `agentlens` and the browser token in the subprotocol header, require the exact Origin, and negotiate only `agentlens`. Restarting the service invalidates all credentials and outstanding previews.
+The public page and assets contain no workspace data. The `dashboard` command requests a single-use ticket valid for 60 seconds. The browser removes the ticket from the URL fragment and exchanges it for a separate service-scoped bearer token stored in `sessionStorage`. This credential allows reads, the fixed demo, alert rule changes, controlled pause, resume and stop requests, confirmed recovery and storage cleanup, and explicitly enabled profile launches. Only the CLI credential permits arbitrary launches or link issuance. Browser WebSockets offer `agentlens` and the browser token in the subprotocol header, require the exact Origin, and negotiate only `agentlens`. Restarting the service invalidates all credentials and outstanding previews.
 
 The [launcher registry](../agentlens/launchers.py) checks absolute PATH entries and optional executable overrides at startup. The service owner grants workspaces with `serve --allow-workspace`. Each grant pins a directory descriptor until shutdown. Confirmation checks the canonical path and directory identity against the open workspace. The service checks executable identity at preview, at confirmation and after baseline capture. It trusts the service host, executable installation, interpreter, configuration and environment. These checks do not isolate agents from the host.
 
@@ -156,6 +156,8 @@ Session and event lists accept `after` (exclusive numeric cursor, default 0) and
 | `POST /api/cleanup-plans` | Preview unused content with `{}` or eligible session checkpoints with `{"session_id":1}` |
 | `POST /api/cleanup-plans/{key}/execute` | Consume a two-minute, single-use plan with an explicit boolean `confirm` |
 | `GET /api/processes` | Sample external CLI matches for the current service user |
+| `GET /api/alert-rules` | Retrieve the revision, settings, defaults and limits. Add `?session_id=1` for that session's recorded rules |
+| `POST /api/alert-rules` | Supply the last read `revision` and complete `settings` object to update future sessions |
 | `POST /api/sessions/{id}/pause` | Pause a controlled session after verifying its leader and members |
 | `POST /api/sessions/{id}/resume` | Release a pause owned by the current supervisor |
 | `GET /api/sessions/{id}` | Retrieve a session with its checkpoint IDs and protection status |
@@ -172,14 +174,20 @@ Session and event lists accept `after` (exclusive numeric cursor, default 0) and
 | `GET /api/sessions/{id}/summary` | Count distinct changed paths and checkpoints, and list excluded paths with `offset` and `limit` |
 | `GET /api/events/{id}/diff` | Compare stored versions of a file without reading its current contents |
 | `GET /api/events/{id}/original` | Download the verified pre-change file as an attachment, with HTTP 404 for a creation |
-| `POST /api/recovery-plans` | Supply `{"event_id":1}` to preview a reverse diff with its workspace, path, and single-use ID |
+| `POST /api/recovery-plans` | Supply `{"event_id":1}` for a single diff or `{"event_ids":[12,8]}` for an ordered selection from one ended session |
 | `POST /api/recovery-plans/{id}/execute` | Supply `{"confirm":true}` to revalidate and execute, or `{"confirm":false}` to discard |
 
 Both launch endpoints accept the strict boolean `capture_output` (default false) when submitting a command or creating a preview. The output socket sends `{"available":false}` and closes for disabled, evicted or unknown sessions. Otherwise it sends a full bounded snapshot on connection and when the revision changes. Each snapshot contains `available`, `revision`, `chunks` (pairs of stream name and text), `truncated`, `interrupted` and `closed`. Clients replace their view on each message and reconnect only if the stream ended without a final message.
 
 Session rows include `alert_count`. Each controlled job runs one [detector](../agentlens/alerts.py) with a session event cursor, bounded path and tool histories, and monotonic resource timers. It reads new events in ID order when updating resource samples and once more after the final checkpoint. It appends `alert` events to the same SQLite feed. Both HTTP and WebSocket responses expose an `alert` object with `rule`, `title`, `message` and a nullable `source_id`. Only the file and tool rules link to a source event. The detector never invokes process controls or recovery.
 
+The [rule settings](../agentlens/alert_rules.py) start at revision zero with the built-in defaults. The service validates every rule, then compares the supplied revision with the current one inside a SQLite write transaction. A stale revision returns HTTP 409. Invalid fields and values return HTTP 422. Each actual change advances the revision. The supervisor copies the settings and revision into `session_alert_settings` in the same transaction that creates the session. A running detector uses this immutable copy. The read-only MCP interface cannot change settings.
+
 File events reference `before_id` and `after_id` checkpoints. Their paths are workspace-relative. The server derives all recovery inputs from the recorded change. Plans expire after two minutes. Execution reacquires the store lock, checks the original directory identity, verifies that the workspace remains idle and compares the current file with its preview state. Content diffs are omitted for binary data and versions above 128 KiB. A verified dashboard undo appends a `restored` event. Use CLI `history` to inspect the recovery journal after an interruption.
+
+The batch endpoint accepts 1–50 integer event IDs with distinct paths. It rejects mixed sessions, extra fields, duplicate paths and non-file events. The response includes a single-use `id`, a workspace `root` and ordered `items`. Each item carries its `event_id`, relative `path`, `action`, reverse `diff`, `from_id` and `to_id`. The combined reverse previews are capped at 2 MiB. Execution takes only a strict boolean confirmation. The server keeps the checkpoint pairs and order from the preview.
+
+The [recovery engine](../agentlens/recovery.py) reloads the required versions at execution and checks the entire selection before reserving journal entries together. It then rechecks each file immediately before writing. Each verified dashboard item commits its journal result and activity event together. A failure during the write phase stops the batch and reports the verified count and the file to inspect. The failed item may already have changed. Later journal entries remain unattempted.
 
 Bind only to loopback in the first release. Validate Host and browser Origin, reject cross-site writes, and protect HTTP and WebSocket access with locally generated credentials. Generate credentials automatically; users do not need to purchase or supply a model API key. Serve static pages, queries, and control endpoints from the same origin. Do not enable CORS by default or support public deployment.
 

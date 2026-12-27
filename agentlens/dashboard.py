@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import HTTPException, Query
 from fastapi.responses import FileResponse, PlainTextResponse, Response
@@ -15,8 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 
 from . import cleanup
-from .activity import record, session_rows
-from .recovery import apply_undo, changes, prepare_undo
+from .activity import session_rows
+from .recovery import apply_selection, changes, prepare_selection
 from .storage import History, database, open_store
 from .workspace import Refused
 
@@ -48,8 +49,15 @@ class Connect(BaseModel):
     ticket: str
 
 
-class Preview(BaseModel):
-    event_id: int
+EventID = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
+
+
+class Preview(BaseModel, extra="forbid"):
+    event_id: EventID
+
+
+class BatchPreview(BaseModel, extra="forbid"):
+    event_ids: list[EventID] = Field(min_length=1, max_length=50)
 
 
 class CleanupPreview(BaseModel, extra="forbid"):
@@ -68,7 +76,7 @@ class LaunchConfirmation(BaseModel, extra="forbid"):
     prompt: str = Field(min_length=1, max_length=4000)
 
 
-class Confirmation(BaseModel):
+class Confirmation(BaseModel, extra="forbid"):
     confirm: StrictBool
 
 
@@ -224,23 +232,35 @@ def add_dashboard(app, supervisor, browser_token, launchers):
                             headers={"Content-Disposition": "attachment"})
 
     @app.post("/api/recovery-plans")
-    def preview(body: Preview):
+    def preview(body: Preview | BatchPreview):
+        ids = [body.event_id] if isinstance(body, Preview) else body.event_ids
         with database(data) as db:
-            session, directory, workspace, path, first, second = file_event(db, body.event_id)
+            rows = [file_event(db, number) for number in ids]
+            session, directory, workspace = rows[0][:3]
+            if any(row[0] != session for row in rows):
+                raise Refused("Select file changes from a single session")
+            if not db.execute("SELECT 1 FROM sessions WHERE id=? AND ended IS NOT NULL", (session,)).fetchone():
+                raise Refused("Wait for the session to finish before undoing changes")
         with open_store(directory, data, wait=True) as (root, store):
             if store.workspace != workspace:
                 raise Refused("Workspace directory changed")
-            plan = prepare_undo(root, store, first, second, path)
-        key = plans.issue((session, directory, plan), plan.deadline)
-        return {"id": key, "diff": plan.preview, "root": directory, "path": plan.path}
+            entries = [(first, second, path) for _, _, _, path, first, second in rows]
+            selection = prepare_selection(root, store, entries)
+        key = plans.issue((session, directory, selection), selection[0].deadline)
+        if isinstance(body, Preview):
+            plan = selection[0]
+            return {"id": key, "diff": plan.preview, "root": directory, "path": plan.path}
+        return {"id": key, "root": directory, "items": [
+            {"event_id": number, "path": plan.path, "action": plan.action, "diff": plan.preview,
+             "from_id": plan.after_id, "to_id": plan.before_id}
+            for number, plan in zip(ids, selection, strict=True)
+        ]}
 
     @app.post("/api/recovery-plans/{key}/execute")
     def execute(key: str, body: Confirmation):
-        session, directory, plan = plans.take(key)
+        session, directory, selection = plans.take(key)
         if not body.confirm:
             return {"restored": False}
         with open_store(directory, data, wait=True) as (root, store):
-            apply_undo(root, store, plan)
-            record(store.db, session, "restored", path=plan.path,
-                   before=plan.after_id, after=plan.before_id)
+            apply_selection(root, store, selection, session=session)
         return {"restored": True}

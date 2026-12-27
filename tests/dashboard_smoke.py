@@ -37,6 +37,16 @@ def exercise(page, cli, tmp, external):
         }
     """)
     page.goto(link)
+    page.get_by_role("button", name="Alert rules").click()
+    rules = page.get_by_role("dialog", name="Alert rules")
+    threshold = rules.get_by_label("Many files changed threshold")
+    threshold.fill("0")
+    rules.get_by_role("button", name="Save rules").click()
+    assert threshold.get_attribute("aria-invalid") == "true"
+    threshold.fill("8")
+    rules.get_by_role("button", name="Save rules").click()
+    rules.get_by_text("Saved for new sessions.").wait_for()
+    rules.locator("header button").click()
     page.get_by_role("button", name="External processes").click()
     page.get_by_text("Read only", exact=True).wait_for()
     row = page.locator(".process").filter(has_text=f"PID {external.pid} · Node script match")
@@ -108,6 +118,36 @@ def exercise(page, cli, tmp, external):
     page.get_by_text("File changes", exact=True).click()
     page.get_by_text("src/pricing.py", exact=True).wait_for()
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
+
+    # Undo distinct changes from different checkpoint pairs. A late edit to
+    # the last file must leave the first one intact.
+    config = note.parents[1] / "config.json"
+    added = note.parents[1] / "tests/test_pricing.py"
+    edited = config.read_bytes()
+    page.get_by_role("checkbox", name="Select tests/test_pricing.py").check()
+    page.get_by_role("checkbox", name="Select config.json").check()
+    page.get_by_role("button", name="Review undo").click()
+    dialog = page.get_by_role("dialog")
+    dialog.locator(".patch").filter(has_text="-def test_discount").wait_for()
+    dialog.get_by_role("button", name="Overwrite config.json").click()
+    dialog.locator(".patch").filter(has_text='+  "currency": "USD"').wait_for()
+    assert dialog.locator("section").evaluate("node => node.scrollWidth <= node.clientWidth")
+    dialog.get_by_role("button", name="Back to selection").click()
+    assert config.read_bytes() == edited and added.exists()
+    page.get_by_role("button", name="Review undo").click()
+    dialog.get_by_role("button", name="Undo 2 files").wait_for()
+    config.write_text("manual edit")
+    dialog.get_by_role("button", name="Undo 2 files").click()
+    dialog.get_by_role("alert").filter(has_text="config.json").wait_for()
+    assert config.read_text() == "manual edit" and added.exists()
+    dialog.get_by_role("button", name="Back to selection").click()
+    config.write_bytes(edited)
+    page.get_by_role("button", name="Review undo").click()
+    dialog.get_by_role("button", name="Undo 2 files").click()
+    page.get_by_text("Undo verified for 2 files").wait_for()
+    assert not added.exists() and json.loads(config.read_text()) == {"currency": "USD"}
+    assert note.read_text() == "manual edit"
+    assert not page.locator(".pick-row input:checked").count()
 
     page.get_by_role("button", name="New session").click()
     dialog = page.get_by_role("dialog")
@@ -221,8 +261,45 @@ def exercise(page, cli, tmp, external):
     page.locator("nav").get_by_role("button", name="Alerts").click()
     page.get_by_text("Repeated tool failures", exact=True).wait_for()
     page.set_viewport_size({"width": 360, "height": 820})
+    page.get_by_role("button", name="Session rules").click()
+    threshold.wait_for()
+    assert threshold.input_value() == "8" and threshold.is_disabled()
+    rules.get_by_role("button", name="New sessions").click()
+    assert rules.locator("section").evaluate("node => node.scrollWidth <= node.clientWidth")
+    rules.get_by_label("Possible tool loop", exact=True).uncheck()
+    rules.get_by_role("button", name="Discard").click()
+    page.get_by_role("button", name="Session rules").click()
+    rules.get_by_role("button", name="New sessions").click()
+    assert rules.get_by_label("Possible tool loop", exact=True).is_checked()
+    rules.locator("header button").click()
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
     assert page.locator("nav").evaluate("node => node.scrollWidth <= node.clientWidth")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    bulk = tmp / "Paged changes"
+    bulk.mkdir()
+    subprocess.check_output([
+        *cli, "--workspace", bulk, "run", "--", os.path.abspath(cli[0]), "-I", "-c",
+        "from pathlib import Path; [Path(f'item-{i:02}').touch() for i in range(12)]",
+    ])
+    page.locator(".sessions button").filter(has_text="Paged changes").click()
+    page.get_by_text("1 alert in this session").wait_for()
+    page.get_by_role("button", name="Alert rules").click()
+    rules.get_by_role("button", name="Defaults").click()
+    assert threshold.input_value() == "50"
+    rules.get_by_role("button", name="Save rules").click()
+    rules.get_by_text("Saved for new sessions.").wait_for()
+    rules.get_by_role("button", name="Session #").click()
+    assert threshold.input_value() == "8" and threshold.is_disabled()
+    rules.locator("header button").click()
+    page.get_by_role("button", name="Select page").click()
+    page.get_by_text("10 of 50 selected").wait_for()
+    page.locator(".panel .pager").get_by_role("button", name="Older").click()
+    page.get_by_role("checkbox", name="Select item-00").check()
+    page.get_by_text("11 of 50 selected").wait_for()
+    page.get_by_role("button", name="Review undo").click()
+    dialog.get_by_role("button", name="Undo 11 files").click()
+    page.get_by_text("Undo verified for 11 files").wait_for()
+    assert [item.name for item in bulk.iterdir()] == ["item-01"]
     assert not errors, errors
 
 

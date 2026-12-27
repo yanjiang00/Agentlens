@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Check, Download, FileDiff, History, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Download, FileDiff, History, X } from 'lucide-react'
 import { api, downloadOriginal, type Activity, type Plan } from './api'
 
 export function Dialog({title, close, children}: {
@@ -83,6 +83,72 @@ export function Inspector({event, idle, close, done}: {
         disabled={busy || !idle || !diff} onClick={submit}>
         {plan ? <Check /> : <History />}{plan ? action + ' file' : 'Preview undo'}
       </button>
+    </footer>
+  </Dialog>
+}
+
+type SelectionPlan = {
+  id: string, root: string,
+  items: {event_id: number, path: string, diff: string, from_id: number, to_id: number,
+    action: 'delete' | 'overwrite' | 'restore'}[]
+}
+
+export function BatchUndo({selection, close, done}: {
+  selection: Activity[], close: () => void, done: (text: string) => void
+}) {
+  const [plan, setPlan] = useState<SelectionPlan>()
+  const [expanded, setExpanded] = useState(0)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(true)
+  const count = selection.length
+  const files = count + (count === 1 ? ' file' : ' files')
+
+  useEffect(() => {
+    api<SelectionPlan>('recovery-plans', {event_ids: selection.map(row => row.id)})
+      .then(setPlan).catch(err => setError((err as Error).message)).finally(() => setBusy(false))
+  }, [selection])
+
+  async function finish(confirm: boolean) {
+    if (busy) return
+    if (!plan) return close()
+    setBusy(true)
+    try {
+      await api('recovery-plans/' + plan.id + '/execute', {confirm})
+      if (confirm) done('Undo verified for ' + files)
+      else close()
+    } catch (err) {
+      if (!confirm) return close()
+      setPlan(undefined)
+      setError((err as Error).message)
+    } finally { setBusy(false) }
+  }
+
+  return <Dialog title={'Review undo for ' + files} close={() => finish(false)}>
+    <section className="batch">
+      {plan ? <>
+        <code>{plan.root}</code>
+        <p className="warning">Pause other writers. A conflict before the first write blocks the batch.
+          If a later write fails, earlier changes remain. This preview expires in two minutes.</p>
+        <p>Changes run in the order shown. Expand a file to review its reverse diff.</p>
+        {plan.items.map(({event_id, action, path, from_id, to_id, diff}, index) =>
+          <div className="batch-item" key={event_id}>
+            <button aria-expanded={expanded === index} onClick={() => setExpanded(expanded === index ? -1 : index)}>
+              <span className={'badge ' + action}>{action}</span>
+              <strong>{path}</strong>
+              <span className="pair">#{from_id} <ArrowRight /> #{to_id}</span><ChevronDown />
+            </button>
+            {expanded === index && <Diff text={diff} />}
+          </div>)}
+      </> : error ? <>
+        <p role="alert" className="warning">{error}</p>
+        <p>Check the files and Activity before requesting another preview.</p>
+        <ol>{selection.map(row => <li key={row.id}>{row.path}</li>)}</ol>
+      </> : <p role="status">Checking {files} for conflicts…</p>}
+    </section>
+    <footer>
+      <button disabled={busy} onClick={() => finish(false)}>Back to selection</button>
+      {plan && <button className="danger" disabled={busy} onClick={() => finish(true)}>
+        <Check />{busy ? 'Working…' : 'Undo ' + files}</button>}
     </footer>
   </Dialog>
 }

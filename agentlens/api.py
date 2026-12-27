@@ -14,12 +14,19 @@ from pydantic import BaseModel, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 
+from . import alert_rules
 from .activity import event_rows, session_rows
 from .dashboard import add_dashboard
 from .discovery import Discovery
 from .launchers import Launchers
+from .storage import database
 from .supervisor import Supervisor
 from .workspace import Refused
+
+
+class AlertUpdate(BaseModel, extra="forbid"):
+    revision: int = Field(strict=True, ge=0, le=2**63 - 1)
+    settings: dict
 
 
 class Launch(BaseModel):
@@ -52,7 +59,7 @@ class LocalAccess:
         if len(auth) != 1 or not secrets.compare_digest(auth[0].encode(), b"Bearer " + self.browser):
             return False
         return method == "GET" or (method == "POST" and re.fullmatch(
-            r"/api/(demo|sessions/[0-9]+/(?:stop|pause|resume)|(?:recovery|launch|cleanup)-plans(/[a-f0-9]{64}/execute)?)", path
+            r"/api/(demo|alert-rules|sessions/[0-9]+/(?:stop|pause|resume)|(?:recovery|launch|cleanup)-plans(/[a-f0-9]{64}/execute)?)", path
         ))
 
     async def __call__(self, scope, receive, send):
@@ -102,6 +109,23 @@ def make_app(supervisor, port, token, launchers):
 
     for error in (OSError, sqlite3.Error, psutil.Error):
         app.add_exception_handler(error, unavailable)
+
+    @app.get("/api/alert-rules")
+    def get_rules(session_id: int | None = Query(None, gt=0, le=2**63 - 1)):
+        with database(data) as db:
+            if session_id is not None and not db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone():
+                raise HTTPException(404, "Session not found")
+            return alert_rules.report(db, session_id)
+
+    @app.post("/api/alert-rules")
+    def save_rules(body: AlertUpdate):
+        try:
+            settings = alert_rules.parse(body.settings)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        with database(data) as db:
+            alert_rules.update(db, body.revision, settings)
+            return alert_rules.report(db)
 
     @app.get("/api/processes")
     def processes():

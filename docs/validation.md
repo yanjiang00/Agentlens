@@ -1,5 +1,25 @@
 # Validation record
 
+## M6.9 configurable alert rules
+
+On 2026-12-27 all 110 tests passed locally on Linux with each of Python 3.11, 3.12, 3.13 and 3.14. One concurrent Python 3.13 run ended with SIGTERM. A full rerun passed without code changes.
+
+The [rule tests](../tests/test_alerts.py) covered the accepted ranges, disabled rules, independent resource durations, cooldowns and missing settings on older sessions. The [API tests](../tests/test_api.py) checked authorization, stale revisions, CLI edits and persistence after a service restart. Disabling file alerts during a running session left that session's threshold intact. The following session recorded all 60 changed paths with healthy protection and no alerts.
+
+In a separate [offline MCP demo](alerts.md#try-it-locally), the repeated failure threshold was two and the loop rule was off. The proxy logged all 15 calls. The only alert linked to the second consecutive failure. The first attempt timed out during initialization in the sandbox. The same fixture completed on the local host. No model was called. These checks do not measure false positives on real workloads.
+
+The TypeScript and Vite build passed. [Chromium](../tests/dashboard_smoke.py) rejected a zero file threshold, saved a threshold of eight and showed one alert for 12 new files. After resetting the default to 50, the session still showed eight. A 360-pixel viewport covered inspecting the saved rules and discarding an edit. The [AMD64 Compose test](../tests/docker_smoke.py) verified a threshold of 25, the session settings and the alert after container recreation.
+
+## M6.8 dashboard batch undo
+
+On 2026-12-27 all 103 tests passed locally on Linux with each of Python 3.11, 3.12, 3.13 and 3.14.
+
+The [API tests](../tests/test_api.py) used a finished session with separate checkpoints for successive edits to one file, a deletion and a creation. They checked reverse diff direction, selection order, cancellation, single-use confirmation, mixed-session and duplicate-path rejection, stale files, released checkpoints and per-file activity. The single-event request format still passed its original checks.
+
+The [recovery tests](../tests/test_checkpoints.py) injected a failure while writing the second of three files. The first file had a verified journal entry and a matching activity event. The second remained pending for inspection and the third stayed unattempted. A separate local exercise reversed 50 distinct checkpoint pairs in the requested order, verified 50 activity entries and compared the resulting file manifest with the original baseline.
+
+The TypeScript and Vite build passed. [Chromium](../tests/dashboard_smoke.py) exercised cancellation, an intervening manual edit, a fresh preview and a successful two-file undo at a narrow viewport. A second fixture selected 11 changes across two pages and preserved the twelfth file. The AMD64 Compose test verified a two-file CLI recovery after container recreation and preserved the unselected sample.
+
 ## M6.7 Node script discovery
 
 On 2026-12-27 all 98 tests passed locally on Linux with each of Python 3.11, 3.12, 3.13 and 3.14.

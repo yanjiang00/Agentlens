@@ -2,10 +2,13 @@
 
 import difflib
 import os
+import sqlite3
 import time
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 from . import workspace
+from .activity import record
 from .workspace import Refused, parent, read_file, validate
 
 PREVIEW_SECONDS = 120
@@ -57,6 +60,7 @@ class Plan:
     original_stamp: tuple | None
     deadline: float
     preview: str
+    action: str
 
 
 def _check_path(path, exclusions):
@@ -65,7 +69,7 @@ def _check_path(path, exclusions):
 
 
 def prepare_undo(root, store, before_id, after_id, path):
-    return _prepare(root, store, before_id, after_id, [path])[0]
+    return prepare_selection(root, store, [(before_id, after_id, path)])[0]
 
 
 def inspect_undo(root, before, after, path, exclusions):
@@ -84,10 +88,11 @@ def inspect_undo(root, before, after, path, exclusions):
 
 
 def _preview(root, store, before, after, path, exclusions):
-    _, _, original_stamp = inspect_undo(root, before, after, path, exclusions)
+    target, expected, original_stamp = inspect_undo(root, before, after, path, exclusions)
+    action = "delete" if target is None else "restore" if expected is None else "overwrite"
     preview = changes(store, after, before, path)
     deadline = time.monotonic() + PREVIEW_SECONDS
-    return Plan(store.workspace, before.id, after.id, path, original_stamp, deadline, preview)
+    return Plan(store.workspace, before.id, after.id, path, original_stamp, deadline, preview, action)
 
 
 def _check_file(directory, name, plan, expected):
@@ -97,57 +102,74 @@ def _check_file(directory, name, plan, expected):
     return data
 
 
-def _apply(root, store, plans):
-    first = plans[0]
-    if time.monotonic() >= first.deadline:
+def apply_selection(root, store, plans, *, session=None):
+    """Revalidate all pairs before writing, then verify and journal each file in order."""
+    if not plans or len({p.path for p in plans}) != len(plans):
+        raise Refused("Select one or more distinct paths")
+    if time.monotonic() >= min(p.deadline for p in plans):
         raise Refused("Preview expired. Review the change again")
-    if store.workspace != first.workspace:
+    if any(store.workspace != p.workspace for p in plans):
         raise Refused("Workspace directory changed")
     store.require_idle()
     store.check_root(root)
-    before = store.checkpoint(first.before_id)
-    after = store.checkpoint(first.after_id)
+    checkpoint = lru_cache(maxsize=2)(store.checkpoint)
+    versions = []
 
     # Check every selected file and verify both sets of blobs before the first write.
     exclusions = store.exclusions()
     for plan in plans:
         _check_path(plan.path, exclusions)
-        expected = after.version(plan.path)
+        target = checkpoint(plan.before_id).version(plan.path)
+        expected = checkpoint(plan.after_id).version(plan.path)
         with parent(root, plan.path) as (directory, name):
             data = _check_file(directory, name, plan, expected)
         if expected is not None:
             store.save(expected, data)
-        store.load(before.version(plan.path))
+        store.load(target)
+        versions.append((expected, target))
 
-    numbers = store.reserve_recoveries([plan.path for plan in plans], after.id, before.id)
-    for plan, number in zip(plans, numbers, strict=True):
-        store.begin_recovery(number)
-        store.check_root(root)
-        target = before.version(plan.path)
-        with parent(root, plan.path) as (directory, name):
-            _check_file(directory, name, plan, after.version(plan.path))
-            workspace.replace(directory, name, plan.original_stamp, target, store.load(target))
-            if read_file(directory, name)[0] != target:
-                raise Refused(f"Recovery could not be verified at {plan.path!r}")
-            store.finish(number, "verified")
+    numbers = store.reserve_selection((p.path, p.after_id, p.before_id) for p in plans)
+    for index, (plan, number, (expected, target)) in enumerate(zip(plans, numbers, versions, strict=True)):
+        try:
+            store.begin_recovery(number)
+            store.check_root(root)
+            with parent(root, plan.path) as (directory, name):
+                _check_file(directory, name, plan, expected)
+                workspace.replace(directory, name, plan.original_stamp, target, store.load(target))
+                if read_file(directory, name)[0] != target:
+                    raise Refused(f"Recovery could not be verified at {plan.path!r}")
+                if session is not None:
+                    # The verified journal status and its timeline entry commit together.
+                    record(store.db, session, "restored", path=plan.path,
+                           before=plan.after_id, after=plan.before_id)
+                store.finish(number, "verified")
+        except (OSError, sqlite3.Error, Refused) as exc:
+            if session is None or len(plans) == 1:
+                raise
+            raise Refused(f"Verified {index} of {len(plans)} files. Stopped at {plan.path!r}. "
+                          "Check this file and recovery history. Earlier changes remain in place. "
+                          "Later files were not attempted.") from exc
     return True
 
 
 def apply_undo(root, store, plan):
-    return _apply(root, store, [plan])
+    return apply_selection(root, store, [plan])
 
 
-def _prepare(root, store, before_id, after_id, paths):
+def prepare_selection(root, store, entries):
+    """Each distinct file can come from its own checkpoint pair."""
+    paths = [path for _, _, path in entries]
     if not paths or len(paths) != len(set(paths)):
         raise Refused("Select one or more distinct paths")
     store.require_idle()
-    if before_id >= after_id:
-        raise Refused("Expected an earlier checkpoint followed by a later one")
-    before, after = store.checkpoint(before_id), store.checkpoint(after_id)
+    checkpoint = lru_cache(maxsize=2)(store.checkpoint)
     plans = []
     total = 0
     exclusions = store.exclusions()
-    for path in paths:
+    for before_id, after_id, path in entries:
+        if before_id >= after_id:
+            raise Refused("Expected an earlier checkpoint followed by a later one")
+        before, after = checkpoint(before_id), checkpoint(after_id)
         plan = _preview(root, store, before, after, path, exclusions)
         total += len(plan.preview.encode())
         if total > 2 * 1024**2:
@@ -158,11 +180,11 @@ def _prepare(root, store, before_id, after_id, paths):
 
 def undo_many(root, store, before_id, after_id, paths, confirm):
     """Review one selection, then stop on the first failure without replaying later items."""
-    plans = _prepare(root, store, before_id, after_id, paths)
+    plans = prepare_selection(root, store, [(before_id, after_id, path) for path in paths])
     preview = "".join(plan.preview for plan in plans)
     if not confirm(preview):
         return False
-    return _apply(root, store, plans)
+    return apply_selection(root, store, plans)
 
 
 def undo(root, store, before_id, after_id, path, confirm):

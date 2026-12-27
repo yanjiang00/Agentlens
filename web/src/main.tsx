@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, Boxes, ChevronRight, CircleCheck, CircleHelp, Clock3, Cpu, Database,
-  FileDiff, Folder, HardDrive, History, Layers, Menu, Monitor, Pause, Play, Plus, ShieldCheck, Square, Terminal, TriangleAlert, X } from 'lucide-react'
+  FileDiff, Folder, HardDrive, History, Layers, Menu, Monitor, Pause, Play, Plus, ShieldCheck, SlidersHorizontal, Square, Terminal, TriangleAlert, X } from 'lucide-react'
 import { api, clock, connect, follow, newest, state, timestamp, type Activity, type Session, type Summary } from './api'
 import { Dialog } from './dialogs'
 import { Processes } from './processes'
 import { Storage } from './storage'
+import { RuleDialog } from './rules'
 import { AgentChoices, Launcher, type Catalog } from './launcher'
 import { Pager, Timeline } from './activity'
 import './styles.css'
@@ -184,6 +185,7 @@ function Dashboard() {
   const [help, setHelp] = useState(false)
   const [processes, setProcesses] = useState(false)
   const [storage, setStorage] = useState<number>()
+  const [settings, setSettings] = useState<number>()
   const [catalog, setCatalog] = useState<Catalog>()
   const [launch, setLaunch] = useState<string>()
   const [menu, setMenu] = useState(false)
@@ -227,6 +229,8 @@ function Dashboard() {
     <aside className={menu ? 'open' : ''}>
       <Brand /><button className="icon dismiss" onClick={() => setMenu(false)} aria-label="Close sessions"><X /></button>
       <SessionList rows={rows || []} selected={id} select={select} pages={pages} paginate={paginate} />
+      <button className="service rule-link" disabled={!online} onClick={() => {setSettings(id); setMenu(false)}}>
+        <SlidersHorizontal />Alert rules<ChevronRight /></button>
       <button className="service" disabled={!online} onClick={() => {setStorage(id); setMenu(false)}}>
         <Database /><span>Local storage
           <small><i className={online ? 'running' : 'unknown'} />{online ? 'Connected' : 'Connecting…'}</small>
@@ -273,6 +277,7 @@ function Dashboard() {
     }} />}
     {processes && <Processes scripts={catalog?.node_scripts} close={() => setProcesses(false)} />}
     {storage !== undefined && <Storage session={storage} close={() => setStorage(undefined)} />}
+    {settings !== undefined && <RuleDialog session={settings} close={() => setSettings(undefined)} />}
     {help && <Dialog title="Using AgentLens" close={() => setHelp(false)}><section><Help /></section></Dialog>}
   </div>
 }

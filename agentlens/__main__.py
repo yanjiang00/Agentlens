@@ -104,6 +104,17 @@ def parser():
     events = commands.add_parser("events", help="read session activity as JSON")
     events.add_argument("id", type=int)
     events.add_argument("--alerts", action="store_true", help="only show rule-based session alerts")
+    rules = commands.add_parser("alert-rules", help="inspect or change alert rules for future sessions")
+    mode = rules.add_mutually_exclusive_group()
+    mode.add_argument("--session", type=int, help="also show settings used by this session")
+    mode.add_argument("--reset", action="store_true", help="restore the default rules")
+    mode.add_argument("--rule", choices=["file_burst", "repeated_failure", "possible_loop", "high_cpu", "high_memory"])
+    mode.add_argument("--cooldown", type=int, help="minimum seconds between alerts for each rule")
+    rules.add_argument("--threshold", type=int, help="new threshold for --rule")
+    rules.add_argument("--seconds", type=int, help="new time window or duration for --rule")
+    toggle = rules.add_mutually_exclusive_group()
+    toggle.add_argument("--enable", dest="enabled", action="store_true", default=None)
+    toggle.add_argument("--disable", dest="enabled", action="store_false")
     for sub in (listing, events):
         sub.add_argument("--after", type=int, default=0, help="last ID already seen")
         sub.add_argument("--limit", type=int, default=100, help="page size (1-500)")
@@ -131,6 +142,22 @@ def parser():
     return cli
 
 
+def rule_update(args, report):
+    edits = {key: getattr(args, key) for key in ("threshold", "seconds", "enabled") if getattr(args, key) is not None}
+    if bool(edits) != bool(args.rule):
+        raise Refused("Use --rule with --threshold, --seconds, --enable or --disable")
+    settings = report["settings"]
+    if args.reset:
+        settings = report["defaults"]
+    elif args.cooldown is not None:
+        settings["cooldown"] = args.cooldown
+    elif args.rule:
+        settings[args.rule].update(edits)
+    else:
+        return None
+    return {"revision": report["revision"], "settings": settings}
+
+
 def request(args):
     token_file = args.data_dir.expanduser() / "service.token"
     if not token_file.is_file():
@@ -149,6 +176,10 @@ def request(args):
         headers["Content-Type"] = "application/json"
     elif args.command == "processes":
         path = "/api/processes"
+    elif args.command == "alert-rules":
+        path = "/api/alert-rules"
+        if args.session is not None:
+            path += f"?session_id={args.session}"
     elif args.command in {"pause", "resume"}:
         method, path = "POST", f"/api/sessions/{args.id}/{args.command}"
     elif args.command == "stop":
@@ -160,12 +191,20 @@ def request(args):
             if args.alerts:
                 path += "&alerts=true"
     connection = http.client.HTTPConnection("127.0.0.1", args.port)
-    try:
+
+    def exchange(method, body):
         connection.request(method, path, body, headers)
         response = connection.getresponse()
         payload = json.loads(response.read())
         if response.status >= 400:
             raise Refused(str(payload["detail"]))
+        return payload
+
+    try:
+        payload = exchange(method, body)
+        if args.command == "alert-rules" and (update := rule_update(args, payload)):
+            headers["Content-Type"] = "application/json"
+            payload = exchange("POST", json.dumps(update))
         if args.command == "dashboard":
             print(f"http://127.0.0.1:{args.port}/#{payload['ticket']}")
         else:
@@ -198,7 +237,7 @@ def main():
         except KeyboardInterrupt:
             return
         return
-    if args.command in {"run", "sessions", "events", "stop", "pause", "resume", "processes", "dashboard"}:
+    if args.command in {"run", "sessions", "events", "stop", "pause", "resume", "processes", "dashboard", "alert-rules"}:
         request(args)
         return
     if args.command == "demo":

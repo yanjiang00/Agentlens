@@ -12,7 +12,7 @@ import psutil
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from . import processes
+from . import alert_rules, processes
 from .activity import publish, record, session_rows, update
 from .alerts import Detector
 from .output import Output, RECENT_SESSIONS
@@ -126,8 +126,9 @@ class Supervisor:
                         "INSERT INTO sessions(workspace,root,name) VALUES(?,?,?)",
                         (store.workspace, str(store.root_path), name or Path(argv[0]).name),
                     ).lastrowid
+                    rules = alert_rules.capture(db, number)
                     record(db, number, "preparing")
-                job = Job(self, number, store)
+                job = Job(self, number, store, rules)
                 self.jobs[number] = job
                 try:
                     job.start(root, store, argv, program, capture_output)
@@ -190,10 +191,11 @@ class Supervisor:
 
 
 class Job:
-    def __init__(self, owner, number, store):
+    def __init__(self, owner, number, store, rules):
         self.owner = owner
         self.data = owner.data
         self.number = number
+        self.rules = rules
         self.path = store.root_path
         self.key = store.workspace
         self.hints = Hints()
@@ -299,7 +301,7 @@ class Job:
 
     def observe(self):
         sampler = processes.Sampler()
-        detector = Detector(self.number)
+        detector = Detector(self.number, self.rules)
         deadline = time.monotonic() + SCAN_INTERVAL
         leader = self.process.pid
         orphaned = False

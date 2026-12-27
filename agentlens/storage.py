@@ -53,6 +53,16 @@ CREATE TABLE IF NOT EXISTS sessions (
     started TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     ended TEXT
 );
+CREATE TABLE IF NOT EXISTS alert_settings (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    revision INTEGER NOT NULL,
+    settings TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session_alert_settings (
+    session_id INTEGER PRIMARY KEY REFERENCES sessions(id),
+    revision INTEGER NOT NULL,
+    settings TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS process_identities (
     session_id INTEGER PRIMARY KEY REFERENCES sessions(id),
     boot_id TEXT NOT NULL,
@@ -210,12 +220,15 @@ class Store(WorkspaceHistory):
         )
 
     def reserve_recoveries(self, paths, prior, target):
+        return self.reserve_selection((path, prior, target) for path in paths)
+
+    def reserve_selection(self, entries):
         """Publish the complete selection before any file can be changed."""
         with self.db:
             return [self.db.execute(
                 "INSERT INTO recoveries(workspace,path,prior_id,target_id,status) "
                 "VALUES (?,?,?,?, 'unattempted')", (self.workspace, path, prior, target),
-            ).lastrowid for path in paths]
+            ).lastrowid for path, prior, target in entries]
 
     def begin_recovery(self, number):
         with self.db:

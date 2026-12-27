@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agentlens import storage, workspace
-from agentlens.recovery import changes, export_file, reconcile, undo, undo_many
+from agentlens.recovery import apply_selection, changes, export_file, prepare_selection, reconcile, undo, undo_many
 from agentlens.storage import open_store
 from agentlens.workspace import Refused
 
@@ -265,6 +265,47 @@ class CheckpointTests(unittest.TestCase):
                 self.assertEqual(store.load(second.files[name]), name.encode())
             self.assertTrue(undo_many(root, store, first.id, second.id, ["b", "c"], yes))
             self.assertFalse(list(self.project.iterdir()))
+
+    def test_dashboard_partial_batch_preserves_verified_activity_and_journal(self):
+        with self.opened() as (root, store):
+            session = store.db.execute(
+                "INSERT INTO sessions(workspace,root,name,ended) VALUES(?,?,'fixture',CURRENT_TIMESTAMP)",
+                (store.workspace, str(self.project)),
+            ).lastrowid
+            previous = store.capture(root)
+            entries = []
+            for name in ("a", "b", "c"):
+                (self.project / name).write_text(name)
+                point = store.capture(root)
+                entries.append((previous.id, point.id, name))
+                previous = point
+            selection = prepare_selection(root, store, entries)
+            original = workspace.replace
+
+            def fail_second(directory, name, *args):
+                if name == "b":
+                    raise OSError("injected failure")
+                original(directory, name, *args)
+
+            with patch.object(workspace, "replace", fail_second), self.assertRaisesRegex(
+                    Refused, "Verified 1 of 3 files. Stopped at 'b'"):
+                apply_selection(root, store, selection, session=session)
+        with self.opened() as (_, store):
+            self.assertEqual([row[-1] for row in store.recoveries()], ["verified", "pending", "unattempted"])
+            self.assertEqual(store.db.execute("SELECT kind,path,before_id,after_id FROM events").fetchall(),
+                             [("restored", "a", entries[0][1], entries[0][0])])
+            self.assertEqual(sorted(p.name for p in self.project.iterdir()), ["b", "c"])
+
+    def test_combined_preview_size_is_bounded_across_files(self):
+        with self.opened() as (root, store):
+            first = store.capture(root)
+            for name in ["one", "two"]:
+                (self.project / name).write_text("data")
+            last = store.capture(root)
+            with patch("agentlens.recovery.changes", return_value="x" * (1024**2 + 1)), \
+                    self.assertRaisesRegex(Refused, "2 MiB"):
+                prepare_selection(root, store, [(first.id, last.id, name) for name in ("one", "two")])
+            self.assertEqual(list(store.recoveries()), [])
 
     def test_storage_separation_and_workspace_identity(self):
         with self.assertRaises(Refused), open_store(self.project, self.project / "backups"):

@@ -64,6 +64,7 @@ for item in packages:
                 "assets = re.findall(r'/assets/[^\\\"]+', html); assert assets; "
                 "assert all(u.urlopen(base + path).status == 200 for path in assets)")
         execute("python", "-I", "-c", "open('note.txt','w').write('original')")
+        rules = json.loads(cli("alert-rules", "--rule", "file_burst", "--threshold", "25"))
         session = json.loads(cli("run", "--show-output", "--", "python", "-I", "-c", """
 import asyncio
 import time
@@ -93,6 +94,7 @@ print('edit done')
         assert session["alert_count"] == 1, session
         alert, = json.loads(cli("events", str(session["id"]), "--alerts"))
         assert alert["alert"]["rule"] == "file_burst", alert
+        assert "25 distinct paths" in alert["alert"]["message"]
         events = json.loads(cli("events", str(session["id"])))
         call, = [e["tool_call"] for e in events if e["kind"] == "mcp_call"]
         assert call["tool"] == "list_agents" and call["status"] == "success", call
@@ -112,6 +114,8 @@ with connect(url, additional_headers={"Authorization": "Bearer " + token}, proxy
         assert output["closed"] and output["chunks"] == [["stdout", "edit done\n"]]
         start()
         assert json.loads(cli("sessions")) == [session]
+        assert json.loads(cli("alert-rules")) == rules
+        assert json.loads(cli("alert-rules", "--session", str(session["id"])))["session"]["settings"] == rules["settings"]
         assert json.loads(cli("events", str(session["id"]), "--alerts")) == [alert]
         assert not json.loads(execute("python", "-I", "-c", read_output, str(session["id"])))["available"]
         execute("python", "-I", "-c", """
@@ -128,7 +132,10 @@ async def check():
 
 asyncio.run(check())
 """)
-        assert "Verified recovery" in cli("undo", *pair, answer="yes\n")
+        restored = cli("undo", *pair, "sample-0.txt", answer="yes\n")
+        assert restored.count("Verified recovery") == 2, restored
+        execute("python", "-I", "-c",
+                "from pathlib import Path; assert not Path('sample-0.txt').exists() and Path('sample-1.txt').exists()")
         before = json.loads(cli("storage"))["used_bytes"]
         execute("python", "-I", "-c", """
 import hashlib

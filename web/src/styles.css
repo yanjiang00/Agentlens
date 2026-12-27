@@ -75,6 +75,8 @@ aside small, .sessions p { font-size: 11.5px; color: #a5b1cd; font-weight: 430 }
 button.service { margin-top: auto; color: white; text-align: left; background: transparent; border: 0;
   border-radius: 0; border-top: 1px solid #ffffff15; padding: 19px 24px; font-size: 13px; font-weight: 550; gap: 12px }
 button.service:hover { background: #ffffff10 }
+button.rule-link { padding-block: 15px }
+.rule-link + button.service { margin-top: 0 }
 .service svg:last-child { margin-left: auto }
 .storage .capacity { color: var(--muted); margin-top: 16px }
 .storage .capacity strong { font-size: 26px; color: #16213c; margin-right: 4px }
@@ -86,6 +88,22 @@ button.service:hover { background: #ffffff10 }
 .storage button svg:last-child { margin-left: auto }
 .storage small { display: block; color: var(--muted); font-weight: 400; margin-top: 4px }
 .storage code { margin-top: 10px; white-space: normal; overflow-wrap: anywhere }
+.rule-tabs { display: flex; padding: 4px; background: #f0f2f8; border-radius: 10px; gap: 5px }
+.rule-tabs button { flex: 1; background: transparent; color: var(--muted); border: none }
+.rule-tabs button[aria-pressed=true] { color: var(--accent); background: white; box-shadow: 0 1px 5px #22305513 }
+.rules p { font-size: 13px; color: var(--muted) }
+.rule-line { display: grid; grid-template-columns: minmax(0,1fr) 120px 108px; align-items: center;
+  gap: 18px; border-top: 1px solid var(--line); padding-block: 10px; font-size: 13px }
+.rule-toggle { display: flex; align-items: center; gap: 11px; font-weight: 550; cursor: pointer }
+.rule-toggle input { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; flex: none }
+.rules small, .numeric span { display: block; color: var(--muted); font-size: 12px }
+.numeric input { width: 100%; padding: 7px 8px; margin-top: 3px; border: 1px solid #ccd3e1;
+  border-radius: 7px; outline-color: var(--accent); color: inherit; font: inherit; font-variant-numeric: tabular-nums }
+.numeric small { color: #b73646 }
+.numeric [aria-invalid=true] { border-color: #b73646 }
+.cooldown { grid-template-columns: minmax(0,1fr) 108px; padding-bottom: 0 }
+.rules ~ footer .defaults { margin-right: auto }
+.rule-message { display: flex; align-items: center; gap: 8px; flex-shrink: 0 }
 .service svg { color: #a5b1cd; width: 20px; height: 20px }
 .service small { display: flex; align-items: center; gap: 6px; margin-top: 3px }
 i { display: inline-block; flex: none; border-radius: 50%; width: 7px; height: 7px; background: #9daac1 }
@@ -173,6 +191,17 @@ nav .alert-count { background: #ffedcd; color: #8d4609 }
   font-weight: 480;
 }
 .headings { background: #fafbfd; color: var(--muted); font-size: 12px; padding-block: 11px; font-weight: 520 }
+.selection-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 20px;
+  border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px }
+.selection-bar span { margin-right: auto }
+.selection-bar button { padding: 6px 10px; font-size: 12px }
+.pick-row { position: relative }
+.pick-row input { position: absolute; left: 18px; top: 50%; transform: translateY(-50%);
+  accent-color: var(--accent); margin: 0; width: 16px; height: 16px; cursor: pointer }
+.pick-row input:disabled { cursor: default }
+.pick-row.selected .row { background: #f5f4ff }
+.pick-row .row, .row.pickable { padding-left: 48px }
+.row.pickable span:first-child { padding-left: 43px }
 .row.tool { grid-template-columns: minmax(0, 2.4fr) minmax(130px,1.3fr) 1fr 85px 60px }
 .tool .fileicon { background: #f0edff; color: var(--accent) }
 .elapsed { font-size: 13px; font-variant-numeric: tabular-nums }
@@ -233,6 +262,18 @@ code,pre { font: 12.5px/1.75 ui-monospace, monospace; background: #f6f7fc; borde
 .choices button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: #f5f4ff }
 .patch { padding: 10px 0; margin: 14px 0; border: 1px solid var(--line); background: #fbfcfe; max-height: 44vh; overflow: auto; white-space: pre }
 .patch span { display: block; padding: 0 14px; width: max-content; min-width: 100% }
+.batch ol { overflow-wrap: anywhere }
+.batch-item { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; overflow: hidden }
+.batch-item button { width: 100%; gap: 12px; padding: 12px; text-align: left; border: 0; border-radius: 0 }
+.batch-item button[aria-expanded=true] { background: #f6f7fc }
+.batch-item button[aria-expanded=true] > svg { transform: rotate(180deg) }
+.batch-item strong { overflow-wrap: anywhere; margin-right: auto }
+.batch-item .patch { margin: 0; border: 0; border-radius: 0; max-height: 28vh }
+.batch-item details { padding: 9px 14px }
+.batch-item .delete { background: #ffe9eb; color: #9b3041 }
+.batch-item .overwrite { background: #fff1dd; color: #914715 }
+.batch-item .restore { background: #e1f8ed; color: #096444 }
+.batch .warning { margin-bottom: 0 }
 .add,.success { background: #e1f8ed; color: #096444 }
 .remove { background: #ffe9eb; color: #9b3041 }
 .hunk { color: #5069a7; background: #eaf1ff }
@@ -299,6 +340,21 @@ summary { color: var(--muted); font-size: 13px; cursor: pointer }
   .choices svg,.top .demo span { display: none }
 }
 @media (max-width: 540px) {
+  .rule-line:not(.cooldown) { grid-template-columns: 1fr 1fr; gap: 7px 12px }
+  .rule-toggle { grid-column: span 2 }
+  .rules ~ footer { padding-inline: 10px; gap: 6px; flex-wrap: wrap }
+  .rules ~ footer button { padding-inline: 8px }
+  .rules ~ footer svg { display: none }
+  .selection-bar { padding: 9px 12px; gap: 7px }
+  .selection-bar span { flex-basis: calc(100% - 105px) }
+  .selection-bar button.primary { margin-left: auto }
+  .pick-row input { left: 12px }
+  .pick-row .row { padding-left: 38px }
+  .batch-item button { flex-wrap: wrap; gap: 8px }
+  .batch-item strong { flex: 1 }
+  .batch-item .pair { order: 1; width: 100% }
+  .batch + footer { padding-inline: 12px }
+  .batch + footer button { padding-inline: 10px }
   nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: 0 }
   nav button { padding-block: 11px }
   nav button:nth-child(n+4) { border-top: 1px solid var(--line) }

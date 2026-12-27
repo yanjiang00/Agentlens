@@ -15,6 +15,7 @@ from pathlib import Path
 from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 
+from agentlens.activity import publish
 from agentlens.storage import open_store
 
 
@@ -218,6 +219,65 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(released["released"])
         self.api(f"events/{event['id']}/diff", status=409)
         self.api(f"events/{event['id']}/original", status=409)
+
+    def test_alert_rules_auth_validation_and_stale_clients(self):
+        browser = self.browser()
+        self.api("alert-rules", headers={}, status=403)
+        initial = self.api("alert-rules", headers=browser)
+        self.assertEqual(initial["defaults"], initial["settings"])
+        self.assertEqual(initial["revision"], 0)
+        self.api("alert-rules?session_id=1234", headers=browser, status=404)
+        body = {"revision": 0, "settings": initial["settings"]}
+        self.api("alert-rules", body, headers={}, status=403)
+        for invalid in ({"revision": False}, {"extra": 1}, {"settings": {}},
+                        {"settings": {**initial["settings"], "cooldown": -1}}):
+            self.api("alert-rules", {**body, **invalid}, headers=browser, status=422)
+        self.assertEqual(self.api("alert-rules"), initial)
+        body["settings"]["high_cpu"]["enabled"] = False
+        updated = self.api("alert-rules", body, headers=browser)
+        self.assertEqual(updated["revision"], 1)
+        self.api("alert-rules", {"revision": 0, "settings": initial["defaults"]}, headers=browser, status=409)
+        self.assertEqual(self.cli_json("alert-rules"), updated)
+        self.assertEqual(self.cli_json("alert-rules", "--cooldown", "0")["settings"]["cooldown"], 0)
+        self.assertFalse(self.cli_json("alert-rules", "--rule", "file_burst", "--disable")["settings"]["file_burst"]["enabled"])
+        reset = self.cli_json("alert-rules", "--reset")
+        self.assertEqual(reset["settings"], initial["defaults"])
+        self.assertEqual(self.cli_json("alert-rules", "--reset"), reset)
+
+    def test_alert_rules_stay_with_session_through_edits_and_restart(self):
+        original = self.cli_json("alert-rules", "--rule", "file_burst", "--threshold", "3", "--seconds", "8")
+        first = self.cli_json("run", "--", sys.executable, "-I", "-c", """
+import time
+from pathlib import Path
+deadline = time.monotonic() + 15
+while not Path("start").exists() and time.monotonic() < deadline:
+    time.sleep(.02)
+for i in range(4):
+    Path(str(i)).touch()
+""")
+        updated = self.cli_json("alert-rules", "--rule", "file_burst", "--disable")
+        (self.root / "start").touch()
+        for _ in range(200):
+            if self.api(f"sessions/{first['id']}")["ended"]:
+                break
+            time.sleep(.05)
+        alert, = self.cli_json("events", str(first["id"]), "--alerts")
+        self.assertIn("3 distinct paths", alert["alert"]["message"])
+        self.shutdown(self.server)
+        self.start_service()
+        snapshot = self.cli_json("alert-rules", "--session", str(first["id"]))
+        self.assertEqual(snapshot["session"], {"revision": original["revision"], "settings": original["settings"]})
+        self.assertEqual(snapshot["settings"], updated["settings"])
+        second = self.cli_json("run", "--", sys.executable, "-I", "-c",
+                               "from pathlib import Path; [Path(str(i)).touch() for i in range(5, 65)]")
+        for _ in range(200):
+            row = self.api(f"sessions/{second['id']}")
+            if row["ended"]:
+                break
+            time.sleep(.05)
+        self.assertEqual((row["state"], row["alert_count"], row["protection"]), ("exited", 0, "healthy"))
+        self.assertEqual(len(self.api(f"events?session_id={second['id']}&files=true")), 60)
+        self.assertFalse(self.api(f"alert-rules?session_id={second['id']}")["session"]["settings"]["file_burst"]["enabled"])
 
     def test_alert_filter_and_history_after_restart(self):
         browser = self.browser()
@@ -437,6 +497,94 @@ print("final message", file=sys.stderr)
         self.assertEqual(self.api("events?before=999&limit=1")[0]["kind"], "restored")
         self.root.rename(self.root.with_name("moved"))
         self.assertIn("+edited", self.api(diff)["diff"])
+
+    def batch_fixture(self):
+        source, removed, new = (self.root / name for name in ("source", "removed", "new"))
+        source.write_text("before")
+        removed.write_text("saved")
+        with open_store(self.root, self.data) as (root, store):
+            number = store.db.execute(
+                "INSERT INTO sessions(workspace,root,name,state,ended) VALUES(?,?,'fixture','exited',CURRENT_TIMESTAMP)",
+                (store.workspace, str(self.root)),
+            ).lastrowid
+
+            def capture(previous, kind):
+                return store.capture(root, publish=lambda db, cp: publish(db, number, previous, cp, kind))
+
+            baseline = capture(None, "baseline")
+            source.write_text("intermediate")
+            middle = capture(baseline, "observed")
+            source.write_text("edited")
+            removed.unlink()
+            later = capture(middle, "observed")
+            new.write_text("created")
+            capture(later, "final")
+        events = self.api(f"events?session_id={number}&files=true")
+        return number, events
+
+    def test_dashboard_batch_undo_across_checkpoint_pairs(self):
+        number, (old, removed, modified, created) = self.batch_fixture()
+        self.headers = self.browser()
+        ids = [row["id"] for row in (created, removed, modified)]
+        body = {"event_ids": ids}
+        self.api("recovery-plans", body, status=403, headers={})
+        plan = self.api("recovery-plans", body)
+        self.assertEqual([item["event_id"] for item in plan["items"]], ids)
+        self.assertEqual([item["action"] for item in plan["items"]], ["delete", "restore", "overwrite"])
+        self.assertIn("+intermediate", plan["items"][2]["diff"])
+        self.assertIn("-created", plan["items"][0]["diff"])
+        path = f"recovery-plans/{plan['id']}/execute"
+        self.assertFalse(self.api(path, {"confirm": False})["restored"])
+        self.api(path, {"confirm": True}, status=409)
+        plan = self.api("recovery-plans", body)
+        path = f"recovery-plans/{plan['id']}/execute"
+        self.api(path, {"confirm": True, "event_ids": ids[::-1]}, status=422)
+        self.assertTrue(self.api(path, {"confirm": True})["restored"])
+        self.api(path, {"confirm": True}, status=409)
+        self.assertFalse((self.root / "new").exists())
+        self.assertEqual((self.root / "removed").read_text(), "saved")
+        self.assertEqual((self.root / "source").read_text(), "intermediate")
+        restored = [row for row in self.api(f"events?session_id={number}") if row["kind"] == "restored"]
+        expected = [(item["path"], item["from_id"], item["to_id"]) for item in plan["items"]]
+        self.assertEqual([(r["path"], r["before_id"], r["after_id"]) for r in restored], expected)
+        with open_store(self.root, self.data) as (_, store):
+            self.assertEqual([r[1:] for r in store.recoveries()], [(*row, "verified") for row in expected])
+
+    def test_dashboard_batch_rejects_mixed_duplicate_or_ambiguous_requests(self):
+        number, (old, removed, modified, created) = self.batch_fixture()
+        self.headers = self.browser()
+        first = old["id"]
+        for invalid in [[], [first] * 51, [True], [str(first)], [0], [2**63]]:
+            self.api("recovery-plans", {"event_ids": invalid}, status=422)
+        for extra in [{"path": "source"}, {"event_id": first}, {"root": "/"}]:
+            self.api("recovery-plans", {"event_ids": [first], **extra}, status=422)
+        self.api("recovery-plans", {"event_ids": [first, 99999]}, status=404)
+        self.api("recovery-plans", {"event_ids": [first, first]}, status=409)
+        self.api("recovery-plans", {"event_ids": [first, modified["id"]]}, status=409)
+        _, events = self.batch_fixture()
+        self.api("recovery-plans", {"event_ids": [removed["id"], events[0]["id"]]}, status=409)
+        with open_store(self.root, self.data) as (_, store):
+            self.assertEqual(list(store.recoveries()), [])
+
+    def test_dashboard_batch_revalidates_last_file_and_released_checkpoints(self):
+        number, (_, removed, modified, created) = self.batch_fixture()
+        self.headers = self.browser()
+        body = {"event_ids": [created["id"], removed["id"], modified["id"]]}
+        plan = self.api("recovery-plans", body)
+        source = self.root / "source"
+        source.write_text("manual edit")
+        self.api(f"recovery-plans/{plan['id']}/execute", {"confirm": True}, status=409)
+        self.api("recovery-plans", body, status=409)
+        self.assertEqual(source.read_text(), "manual edit")
+        source.write_text("edited")
+        plan = self.api("recovery-plans", body)
+        cleanup = self.api("cleanup-plans", {"session_id": number})
+        self.api(f"cleanup-plans/{cleanup['id']}/execute", {"confirm": True})
+        self.api(f"recovery-plans/{plan['id']}/execute", {"confirm": True}, status=409)
+        self.assertEqual((self.root / "new").read_text(), "created")
+        self.assertFalse((self.root / "removed").exists())
+        with open_store(self.root, self.data) as (_, store):
+            self.assertEqual(list(store.recoveries()), [])
 
     def test_http_and_websocket_access_and_replay(self):
         self.assertEqual(self.status({}), 403)

@@ -2,7 +2,7 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M6.7 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
+**M6.9 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
 
 Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm undo in the local dashboard or terminal. A [read-only MCP server](docs/mcp.md) lets a local client inspect one workspace. No model key or AI account is required.
 
@@ -31,6 +31,7 @@ Open the link once within 60 seconds. Keep it private. Refreshing the tab preser
 1. Select **Run demo**. A mock agent changes four files in a new temporary project over about five seconds.
 2. Check **Output** for the mock agent's progress, **Activity** for the timeline and **Exclusions** for paths outside the latest checkpoint.
 3. After the process exits, open **File changes** and select **View diff** on `draft.txt`. Choose **Preview undo**, check the full path and reverse diff, then select **Restore file**. The activity feed records the verified result.
+4. To try [batch undo](docs/batch-undo.md), check `config.json` and `tests/test_pricing.py`. Select **Review undo**. Expand each entry to see the proposed overwrite and deletion. Choose **Back to selection** to cancel or **Undo 2 files** to apply both changes.
 
 The web demo leaves its temporary directory in place for recovery until you or the OS remove it. Historical diffs remain readable from the store. Undo needs the original workspace. By default the browser can start only the demo. You can also launch trusted commands with the [CLI](#run-a-controlled-session).
 
@@ -185,7 +186,9 @@ In the new session, open **Tool calls** to see `list_agents` and `get_session_hi
 
 Open **Alerts** in a controlled session to see bursts of file changes, sustained CPU or memory use, repeated tool failures and possible tool loops. Tool alerts require the [MCP proxy](docs/mcp-proxy.md). Follow a file or tool alert to the event that triggered it. These [local rules](docs/alerts.md) never pause a command, stop it or undo changes.
 
-To try two alerts offline, run this from the repository root with the service running.
+Open **Alert rules** in the sidebar to adjust thresholds, durations and cooldown or turn individual rules off. **Save rules** applies changes to future sessions in this local store. Choose **Alerts → Session rules** to inspect the settings a session started with. You can also [configure alerts in the CLI](docs/alerts.md#configure-alerts-in-the-cli).
+
+To try two alerts offline with the default settings, run this from the repository root with the service running.
 
 ```sh
 project=$(mktemp -d)
@@ -221,6 +224,10 @@ python3 -m agentlens --workspace /path/to/project undo 1 2 main.py
 `undo 1 2 main.py` restores the file from checkpoint 1 only if the current content and basic permissions match checkpoint 2. A file created between checkpoints will be deleted on confirmation. A deleted file can be restored if its parent directory still exists. Review the preview and type `yes` within two minutes. If a recovery is interrupted, run `history` to check the observed result.
 
 ### Recover several files or export a copy
+
+In the dashboard, open **File changes** for a finished session. Check up to 50 distinct files across pages and choose **Review undo**. Each selection reverses one recorded change, so the files can use different checkpoint pairs. Review the paths, actions and order before confirming. The [batch undo guide](docs/batch-undo.md) explains conflicts and interrupted writes.
+
+![Review three selected changes before confirming batch undo](docs/batch-undo.png)
 
 The CLI accepts multiple paths from the same checkpoint pair. Review each reverse diff and confirm once. The service verifies all selected files and their backups before changing the first one. It applies paths in the order shown. A later failure leaves earlier changes in place and stops the batch. Check `history` for verified, interrupted and unattempted entries. The combined preview limit is 2 MiB.
 
@@ -306,7 +313,9 @@ The [M4 validation record](docs/validation.md) covers an authenticated non-inter
 | --- | --- |
 | [Product scope](docs/product-scope.md) | Target users, first release features, limitations, and acceptance scenarios |
 | [Architecture](docs/architecture.md) | Components, data flow, snapshots, and recovery constraints |
+| [Batch undo](docs/batch-undo.md) | Select changes across pages, verify results and handle conflicts |
 | [Process discovery](docs/processes.md) | Read-only matches, npm entry points and privacy limits |
+| [Alert rules](docs/alerts.md) | Default thresholds, session settings and CLI configuration |
 | [Storage management](docs/storage.md) | Usage, cleanup previews, shared content and interrupted cleanup |
 | [Read-only MCP](docs/mcp.md) | Workspace selection, tool arguments, preview privacy and Inspector tests |
 | [Validation](docs/validation.md) | Live CLI fixture, mock acceptance checks, timing and dependency notices |

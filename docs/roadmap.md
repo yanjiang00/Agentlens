@@ -1,6 +1,6 @@
 # Development roadmap
 
-The [M6.7 technical preview](processes.md) adds opt-in Node script matching. The [M5 server](mcp.md) remains read-only. Publication remains pending.
+The [M6.9 technical preview](alerts.md) adds configurable alert rules. The [M5 server](mcp.md) remains read-only. Publication remains pending.
 
 The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains in M6.
 
@@ -98,11 +98,23 @@ Measure local content and database usage. Preview unused content or release elig
 
 Acceptance covers shared blobs, recovery references, stale plans, store locks, session state, integrity checks, cancellation, interrupted cleanup and the [dashboard and CLI workflows](storage.md).
 
-### M6.7 Discover registered Node scripts (current preview)
+### M6.7 Discover registered Node scripts
 
 Offer an opt-in check for npm-style CLI entry points. Match the runtime and a registered absolute script path, keep the process list read-only and preserve the default command-line privacy boundary.
 
 Acceptance covers real Node processes using local fixtures, npm-style symlinks, ambiguous registrations, replaced executables, prefix boundaries, controlled-session exclusion, browser refresh and omission of task arguments from results and history.
+
+### M6.8 Dashboard batch undo
+
+Select file changes across pages of one finished session, review each reverse diff and confirm the ordered selection once. Allow separate checkpoint pairs for different paths. Verify all inputs before writing and journal each result.
+
+Acceptance covers mixed checkpoint pairs, explicit cancellation, manual edits after preview, released checkpoints, invalid selections, partial failure, single-use confirmation, mobile layout and preservation of unselected files.
+
+### M6.9 Configurable alert rules (current preview)
+
+Edit the five alert rules in the dashboard or CLI. Preserve the defaults for existing installations and keep the launch settings with each new session.
+
+Acceptance covers validated inputs, disabled rules, independent thresholds and durations, concurrent edits, persistence after restart, session isolation and inspecting historical settings.
 
 ### Remaining work
 
@@ -113,6 +125,6 @@ Acceptance covers real Node processes using local fixtures, npm-style symlinks, 
 | 3 | Expand process discovery to more runtimes and wrappers | Reliable entry-point evidence and a tested privacy boundary for each runtime |
 | 4 | macOS and Windows | Platform CI covering paths, file replacement, locking, permissions, and process control |
 | 5 | Per-task Git worktrees and conflict assistance | A demonstrated need for concurrent work on one project, with explicit merge and cleanup workflows |
-| 6 | Alert tuning and configurable retention | Real activity samples, storage-growth measurements and false-positive metrics |
+| 6 | Evaluate alert defaults and configurable retention | Real activity samples, storage-growth measurements and false-positive metrics |
 
 Separate worktrees separate working directories, but do not provide a process sandbox or eliminate eventual merge conflicts. AI summaries and local model integration are optional future work; core features continue to operate without calling language models.

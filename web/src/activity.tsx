@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { Activity as Pulse, ArrowRight, ChevronLeft, ChevronRight, CircleCheck, FileMinus2,
   FilePenLine, FilePlus2, Files, Info, ListFilter, Pause, Play, RotateCcw, ShieldOff, Terminal, TriangleAlert, Wrench } from 'lucide-react'
 import { api, newest, timestamp, type Activity, type Session, type Summary } from './api'
-import { Inspector } from './dialogs'
+import { BatchUndo, Inspector } from './dialogs'
 import { Output } from './output'
+import { RuleDialog } from './rules'
 
 const tabs = ['File changes', 'Activity', 'Exclusions', 'Output', 'Tool calls', 'Alerts']
 const icons = [Files, Pulse, ShieldOff, Terminal, Wrench, TriangleAlert]
 const kinds = ['created', 'modified', 'deleted']
+const maxSelection = 50
 const labels: Record<string, string> = {
   baseline: 'Baseline saved', observed: 'Checkpoint saved', final: 'Final checkpoint',
   preparing: 'Preparing session', running: 'Process started', exited: 'Process exited',
@@ -83,10 +85,18 @@ export function Timeline({session, summary, revision, done}: {
   const [events, setEvents] = useState<Activity[]>()
   const [coverage, setCoverage] = useState<Summary>()
   const [event, inspect] = useState<Activity>()
+  const [selection, select] = useState<Activity[]>([])
+  const [reviewing, review] = useState(false)
+  const [rules, setRules] = useState(false)
   const [error, setError] = useState('')
   const page = pages.length - 1
   const before = pages[page]
   const size = 10
+  const rows = events?.slice(0, size) || []
+  const selectable = tab === 0 && !!session.ended
+  const eligible = rows.filter(row => !row.released && !selection.some(item => item.path === row.path))
+  const uniquePage = new Set(eligible.map(row => row.path)).size === eligible.length
+  const showPicker = selectable && (eligible.length > 0 || selection.length > 0)
   useEffect(() => {
     if (tab === 3) return
     let current = true
@@ -112,6 +122,13 @@ export function Timeline({session, summary, revision, done}: {
     setCoverage(undefined)
   }
 
+  function completed(message: string) {
+    select([])
+    review(false)
+    inspect(undefined)
+    done(message)
+  }
+
   return <section className="panel">
     <nav>{tabs.map((name, i) => {
       const Icon = icons[i]
@@ -129,6 +146,21 @@ export function Timeline({session, summary, revision, done}: {
       <button onClick={() => navigate(5, [newest])}>Review<ChevronRight /></button>
     </div>}
     {error && <p className="warning">{error}</p>}
+    {tab === 5 && <div className="selection-bar">
+      <span>Alerts use the rules in effect at launch.</span>
+      <button onClick={() => setRules(true)}>Session rules</button>
+    </div>}
+    {showPicker && <div className="selection-bar">
+      <button disabled={!eligible.length || !uniquePage || eligible.length + selection.length > maxSelection}
+        title={uniquePage ? 'Add available changes on this page' : 'Select one change per file'}
+        onClick={() => select([...selection, ...eligible])}>Select page</button>
+      <span role="status">{selection.length ? selection.length + ' of ' + maxSelection + ' selected' :
+        'Select one change per file'}</span>
+      {selection.length > 0 && <>
+        <button onClick={() => select([])}>Clear</button>
+        <button className="primary" onClick={() => review(true)}><RotateCcw />Review undo</button>
+      </>}
+    </div>}
     {tab === 3 ? <Output id={session.id} /> : tab === 2 ? <>
       <div className="note"><Info />{coverage?.latest ?
         'Excluded paths at checkpoint #' + coverage.latest + '. Their contents cannot be restored.' :
@@ -137,14 +169,25 @@ export function Timeline({session, summary, revision, done}: {
         <div className="excluded" key={path}><code>{path}</code><span>{reason}</span></div>)}
       {coverage?.latest && !coverage.excluded && <div className="empty">No excluded paths.</div>}
     </> : <>
-      {tab !== 5 && <div className={'row headings' + (tab === 4 ? ' tool' : '')}>
+      {tab !== 5 && <div className={'row headings' + (tab === 4 ? ' tool' : showPicker ? ' pickable' : '')}>
         <span>{tab === 4 ? 'Tool / server' : tab ? 'Event' : 'File path'}</span>
         <span>{tab === 4 ? 'Status' : tab ? 'Result' : 'Change'}</span>
         <span>{tab === 4 ? 'Duration' : tab ? 'Details' : 'Checkpoints'}</span>
         <span>Local time</span>{tab === 4 && <span>Event</span>}</div>}
-      {events?.slice(0, size).map(row =>
-        <Row key={row.id} event={row} inspect={() => inspect(row)}
-          review={(target, id) => navigate(target, [id + 1])} />)}
+      {rows.map(row => {
+        const content = <Row key={row.id} event={row} inspect={() => inspect(row)}
+          review={(target, id) => navigate(target, [id + 1])} />
+        if (!showPicker) return content
+        const selected = selection.some(item => item.id === row.id)
+        const blocked = !selected && (!eligible.includes(row) || selection.length >= maxSelection)
+        return <div key={row.id} className={'pick-row' + (selected ? ' selected' : '')}>
+          {!row.released && <input type="checkbox" checked={selected} disabled={blocked}
+            aria-label={'Select ' + row.path + ' at checkpoint ' + row.after_id}
+            title={blocked ? 'Select up to 50 distinct files. Clear an earlier choice first.' : undefined}
+            onChange={() => select(selected ? selection.filter(item => item.id !== row.id) : [...selection, row])} />}
+          {content}
+        </div>
+      })}
       {!events?.length && !error && <div className="empty"><ListFilter />
         {!events ? 'Loading activity…' : tab === 5 ? 'No alerts recorded for this session.' :
           tab !== 4 ? 'No changes observed on this page.' :
@@ -159,7 +202,8 @@ export function Timeline({session, summary, revision, done}: {
     <Pager page={page} more={tab === 2 ? (coverage?.excluded || 0) > (page + 1) * size :
       (events?.length || 0) > size} back={() => navigate(tab, pages.slice(0, -1))}
       next={() => navigate(tab, [...pages, events?.[size - 1]?.id || newest])} />
-    {event && <Inspector event={event} idle={!!session.ended} close={() => inspect(undefined)}
-      done={text => {inspect(undefined); done(text)}} />}
+    {event && <Inspector event={event} idle={!!session.ended} close={() => inspect(undefined)} done={completed} />}
+    {reviewing && <BatchUndo selection={selection} close={() => review(false)} done={completed} />}
+    {rules && <RuleDialog session={session.id} history close={() => setRules(false)} />}
   </section>
 }
