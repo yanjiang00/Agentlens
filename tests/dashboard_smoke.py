@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 def exercise(page, cli, tmp, external):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    link = subprocess.check_output([*cli, "dashboard"], text=True).strip()
+    link = subprocess.check_output([*cli, "start", "--no-browser"], text=True, timeout=15).strip()
     origin = link.split("#", 1)[0]
 
     def local_only(route):
@@ -36,6 +36,9 @@ def exercise(page, cli, tmp, external):
             }
         }
     """)
+    page.goto(origin)
+    port = origin.split(":")[-1].strip("/")
+    page.get_by_text(f"agentlens-rewind --port {port} start", exact=True).wait_for()
     page.goto(link)
     page.get_by_role("button", name="Alert rules").click()
     rules = page.get_by_role("dialog", name="Alert rules")

@@ -22,6 +22,11 @@ from .storage import History, database, open_store
 from .workspace import Refused
 
 
+STATIC = Path(__file__).with_name("static")
+BUILD_HINT = ("Build the dashboard with npm --prefix web ci and "
+              "npm --prefix web run build, then restart the service.")
+
+
 class Tickets:
     """Bounded single-use credentials, invalidated on restart."""
 
@@ -124,7 +129,6 @@ def file_event(db, number):
 
 def add_dashboard(app, supervisor, browser_token, launchers):
     data = supervisor.data
-    static = Path(__file__).with_name("static")
     links, plans, launches = Tickets(), Tickets(), Tickets()
     cleanups = Tickets()
 
@@ -146,17 +150,18 @@ def add_dashboard(app, supervisor, browser_token, launchers):
 
     @app.get("/")
     def index():
-        if not (static / "index.html").is_file():
-            return PlainTextResponse("Build the dashboard with npm --prefix web ci and "
-                                     "npm --prefix web run build, then restart the service.", 503)
-        return FileResponse(static / "index.html")
+        if not (STATIC / "index.html").is_file():
+            return PlainTextResponse(BUILD_HINT, 503)
+        return FileResponse(STATIC / "index.html")
 
-    if (static / "assets").is_dir():
-        app.mount("/assets", StaticFiles(directory=static / "assets"))
+    if (STATIC / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=STATIC / "assets"))
 
     @app.post("/api/dashboard/link")
     def link():
         return {"ticket": links.issue(browser_token, time.monotonic() + 60)}
+
+    app.state.dashboard_link = link
 
     @app.post("/api/dashboard/connect")
     def connect(body: Connect):

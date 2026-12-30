@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, Boxes, ChevronRight, CircleCheck, CircleHelp, Clock3, Cpu, Database,
   FileDiff, Folder, HardDrive, History, Layers, Menu, Monitor, Pause, Play, Plus, ShieldCheck, SlidersHorizontal, Square, Terminal, TriangleAlert, X } from 'lucide-react'
-import { api, clock, connect, follow, newest, state, timestamp, type Activity, type Session, type Summary } from './api'
+import { api, clock, connect, follow, installedCLI, newest, state, timestamp, type Activity, type Session, type Summary } from './api'
 import { Dialog } from './dialogs'
 import { Processes } from './processes'
 import { Storage } from './storage'
@@ -23,9 +23,10 @@ function Help() {
     <p>Choose <strong>New session</strong> to review local agents and approved workspaces.
       An exit code of zero only indicates that the process exited normally. Check the file changes.</p>
     <p>Run a trusted batch command from the project directory through AgentLens.</p>
-    <code>python3 -m agentlens --workspace /path/to/project run -- PROGRAM ARG</code>
+    <code>{installedCLI} --workspace /path/to/project run -- PROGRAM ARG</code>
+    <p>From a source checkout, replace <b>agentlens-rewind</b> with <b>.venv/bin/python -m agentlens</b>.</p>
     <p>Or use <strong>Run demo</strong> to watch a mock agent edit a new temporary project. No model or account is needed.</p>
-    <p>Inspect a file diff and preview an undo after the session ends. Only the selected file can be restored. Pause other writers before confirming.</p>
+    <p>After the session ends, inspect the diffs and preview an undo for the selected files. Pause other writers before confirming.</p>
     <a href="/assets/licenses.txt" target="_blank" rel="noreferrer">Dashboard licenses</a>
   </>
 }
@@ -303,9 +304,13 @@ function App() {
   return ready ? <Dashboard /> : <div className="login">
     <Brand /><h1>Connect to your local service</h1>
     {message && <p role="alert">{message}</p>}
-    <p>Run this command in a second terminal and open the private link within 60 seconds.</p>
-    <code>python3 -m agentlens {location.port !== '8765' && '--port ' + location.port + ' '}dashboard</code>
-    <p>Use the same data directory as the running service.</p>
+    <p>Run this command to open a new tab with a fresh sign-in link.</p>
+    <code>{installedCLI} start</code>
+    <p>Use the same data directory. Add <b>--no-browser</b> to print a private link valid for 60 seconds.</p>
+    <details><summary>Running from source or Docker?</summary>
+      <p>From the checkout, replace <b>agentlens-rewind</b> with <b>.venv/bin/python -m agentlens</b>.
+        In the container, run <b>agentlens dashboard</b>.</p>
+    </details>
   </div>
 }
 

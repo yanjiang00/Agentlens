@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, Check, Folder, Play, Terminal } from 'lucide-react'
-import { api, type Session } from './api'
+import { api, installedCLI, type Session } from './api'
 import { Dialog } from './dialogs'
 
 export type Catalog = {
@@ -51,7 +51,6 @@ export function Launcher({catalog, initial, close, started}: {
 
   const selected = catalog.agents.find(item => item.id === agent)
   const available = Boolean(agent && workspace)
-  const service = '.venv/bin/python -m agentlens ' + (location.port === '8765' ? '' : '--port ' + location.port + ' ') + 'serve'
   return <Dialog title={plan ? 'Review launch' : 'New session'} close={() => !busy && close()}>
     <section className="launcher" key={plan?.id || 'edit'}>
       {error && <p className="warning" role="alert">{error}</p>}
@@ -70,9 +69,10 @@ export function Launcher({catalog, initial, close, started}: {
         {selected && <div className="binary"><Terminal />{selected.path}</div>}
         <details open={!available}>
           <summary>Add an agent or workspace</summary>
-          <p>Start the service with a trusted project, then request a new dashboard link.
+          <p>Finish active sessions and restart the service with a trusted project.
             Repeat <b>--allow-workspace</b> for more projects. All connected tabs share access.</p>
-          <code>{service} --allow-workspace /path/to/project</code>
+          <code>{installedCLI} start --allow-workspace /path/to/project</code>
+          <p>From source, replace <b>agentlens-rewind</b> with <b>.venv/bin/python -m agentlens</b>.</p>
           <p>Install the CLI on the service host or add an executable path to that command.
             Use codex, claude or gemini. Detection does not check login.</p>
           <code>--agent-path gemini=/absolute/path/to/gemini</code>

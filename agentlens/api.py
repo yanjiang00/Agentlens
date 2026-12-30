@@ -16,7 +16,7 @@ from starlette.datastructures import Headers
 
 from . import alert_rules
 from .activity import event_rows, session_rows
-from .dashboard import add_dashboard
+from .dashboard import BUILD_HINT, STATIC, add_dashboard
 from .discovery import Discovery
 from .launchers import Launchers
 from .storage import database
@@ -225,26 +225,54 @@ def make_app(supervisor, port, token, launchers):
     return app
 
 
-def serve(data, port, workspaces=(), overrides=(), *, match_node_scripts=False):
+def serve(data, port, workspaces=(), overrides=(), *, match_node_scripts=False, on_ready=None):
     import uvicorn
 
     if not 1 <= port <= 65535:
         raise Refused("Port must be between 1 and 65535")
+    if on_ready and (not (STATIC / "index.html").is_file() or not (STATIC / "assets").is_dir()):
+        raise Refused(BUILD_HINT)
     with ExitStack() as stack:
         launchers = Launchers(data, stack, workspaces, overrides, match_node_scripts=match_node_scripts)
         supervisor = stack.enter_context(Supervisor(data))
         token = secrets.token_hex(32)
         credentials = supervisor.data / "service.token"
-        credentials.unlink(missing_ok=True)
-        fd = os.open(credentials, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        try:
-            with os.fdopen(fd, "w") as stream:
-                stream.write(token)
-            # Only the opt-in Compose override publishes a port, on host loopback.
-            published = (os.path.isfile("/.dockerenv")
-                         and os.getenv("AGENTLENS_CONTAINER_PORT") == str(port))
-            host = "0.0.0.0" if published else "127.0.0.1"
-            uvicorn.run(make_app(supervisor, port, token, launchers), host=host, port=port,
-                        access_log=False, proxy_headers=False)
-        finally:
-            credentials.unlink(missing_ok=True)
+        endpoint = supervisor.data / "service.port"
+        # Clear remnants from a crash only after acquiring the service lock.
+        for path in (credentials, endpoint):
+            path.unlink(missing_ok=True)
+            stack.callback(path.unlink, missing_ok=True)
+
+        app = make_app(supervisor, port, token, launchers)
+
+        class LocalServer(uvicorn.Server):
+            async def startup(self, sockets=None):
+                try:
+                    await super().startup(sockets=sockets)
+                except SystemExit as exc:
+                    if not on_ready or not exc.code:
+                        raise
+                    raise Refused(f"Cannot start the dashboard on port {port}. "
+                                  "If it is busy, specify a free --port before start.") from None
+                if not self.started:
+                    return
+                # Publish credentials and open the browser only after a successful bind.
+                fd = os.open(credentials, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                with os.fdopen(fd, "w") as stream:
+                    stream.write(token)
+                with endpoint.open("x") as stream:
+                    stream.write(str(port))
+                if on_ready:
+                    on_ready(app.state.dashboard_link()["ticket"])
+
+            async def shutdown(self, sockets=None):
+                endpoint.unlink(missing_ok=True)
+                credentials.unlink(missing_ok=True)
+                await super().shutdown(sockets=sockets)
+
+        # Only the opt-in Compose override publishes a port, on host loopback.
+        published = (os.path.isfile("/.dockerenv")
+                     and os.getenv("AGENTLENS_CONTAINER_PORT") == str(port))
+        host = "0.0.0.0" if published else "127.0.0.1"
+        config = uvicorn.Config(app, host=host, port=port, access_log=False, proxy_headers=False)
+        LocalServer(config).run()

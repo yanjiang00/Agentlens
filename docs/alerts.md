@@ -66,7 +66,7 @@ Use whole numbers. The **Within** window for file and tool rules and the **For**
 
 ## Try it locally
 
-Run the [offline demo](../README.md#review-session-alerts). It deliberately asks for a missing session three times, then calls `list_agents` ten times. With the defaults, expect **Repeated tool failures** and **Possible tool loop**. The second alert is an example of a harmless repeated operation.
+Run the [offline demo](sessions.md#review-session-alerts). It deliberately asks for a missing session three times, then calls `list_agents` ten times. With the defaults, expect **Repeated tool failures** and **Possible tool loop**. The second alert is an example of a harmless repeated operation.
 
 With the service running, substitute the session ID in `python3 -m agentlens events SESSION_ID --alerts`. The [HTTP API](architecture.md) accepts `GET /api/events?session_id=1&alerts=true`. The normal activity stream also includes alerts.
 

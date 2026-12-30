@@ -34,7 +34,7 @@ python3 -m agentlens cleanup --session SESSION_ID
 
 The preview lists the workspace, checkpoint IDs, number of stored files and potential savings. It can include the baseline and final checkpoint, even for the most recent session. Any manual snapshot, checkpoint referenced by another session, or checkpoint involved in a recorded recovery stays available. This includes both versions of an interrupted recovery. Unrelated unused content stays outside this plan.
 
-**Release is permanent.** Export important versions or [back up the store](../README.md#back-up-data-clean-up-or-uninstall) first. Even a plan showing zero bytes can release checkpoints when all contents are shared. The activity timeline keeps file paths, timestamps and original IDs. Released checkpoints disappear from the available count and CLI checkpoint list. Any diff, export, recovery or MCP rollback preview that depends on one becomes unavailable. Workspace files stay unchanged.
+**Release is permanent.** Export important versions or [back up the store](recovery.md#back-up-data-clean-up-or-uninstall) first. Even a plan showing zero bytes can release checkpoints when all contents are shared. The activity timeline keeps file paths, timestamps and original IDs. Released checkpoints disappear from the available count and CLI checkpoint list. Any diff, export, recovery or MCP rollback preview that depends on one becomes unavailable. Workspace files stay unchanged.
 
 ## Confirm or cancel
 

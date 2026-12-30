@@ -6,7 +6,7 @@ Use AgentLens from a local MCP client to inspect a controlled session and decide
 
 ## Connect a client
 
-Install the [service dependencies](../README.md#run-a-controlled-session) and record a session with `agentlens run`. Use the same project and data directory for the MCP process. A manual snapshot alone has no session. A web demo uses its own temporary directory, shown below its session name.
+Install the [service dependencies](sessions.md#run-a-controlled-session) and record a session with `agentlens run`. Use the same project and data directory for the MCP process. A manual snapshot alone has no session. A web demo uses its own temporary directory, shown below its session name.
 
 From the AgentLens checkout, the launch command is
 

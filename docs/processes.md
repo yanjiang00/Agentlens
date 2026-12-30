@@ -2,7 +2,7 @@
 
 Open **Processes** in the top bar or run `python3 -m agentlens processes` while the local service is running. The panel refreshes every 2.5 seconds while open. It reports the Linux PID, status, resident memory and sampled CPU usage for possible Codex, Claude Code and Gemini CLI processes. CPU needs two samples. A sleeping process may be waiting for work, input or a network response.
 
-External matches are read-only. You cannot pause, stop or recover one through the list. To capture file history, start a new [controlled session](../README.md#run-a-controlled-session). Discovery skips members of managed Linux sessions and processes with another effective user ID.
+External matches are read-only. You cannot pause, stop or recover one through the list. To capture file history, start a new [controlled session](sessions.md#run-a-controlled-session). Discovery skips members of managed Linux sessions and processes with another effective user ID.
 
 ## How to read a match
 
@@ -22,7 +22,7 @@ Use the native Linux service with `node` and the CLI on absolute PATH entries. F
 .venv/bin/python -m agentlens serve --match-node-scripts
 ```
 
-Open a new [dashboard link](../README.md#try-the-dashboard), choose **Processes** and expand the matching status. The panel lists the eligible profiles. If the CLI is outside PATH, add an override such as `--agent-path gemini=/absolute/path/to/gemini`. Use a trusted executable entry point. The same registration is used for dashboard launches when you approve a workspace.
+Open a new [dashboard link](sessions.md#try-the-dashboard), choose **Processes** and expand the matching status. The panel lists the eligible profiles. If the CLI is outside PATH, add an override such as `--agent-path gemini=/absolute/path/to/gemini`. Use a trusted executable entry point. The same registration is used for dashboard launches when you approve a workspace.
 
 The screenshot below uses a temporary script registered as Gemini CLI. The example runs locally without a provider request.
 

@@ -52,6 +52,10 @@ def warn(db, number, message):
     record(db, number, "degraded", detail=message)
 
 
+class ServiceRunning(Refused):
+    """Another supervisor holds the data directory lock."""
+
+
 class Supervisor:
     def __init__(self, data):
         self.data = Path(data).expanduser().resolve()
@@ -64,7 +68,10 @@ class Supervisor:
         prepare_data(self.data)
         self.guard = os.open(self.data / "service.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
-            fcntl.flock(self.guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                fcntl.flock(self.guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise ServiceRunning("A service is already running for this data directory") from exc
             with database(self.data, initialize=True):
                 pass
             self.reconcile()

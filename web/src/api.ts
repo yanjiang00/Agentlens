@@ -1,3 +1,5 @@
+export const installedCLI = 'agentlens-rewind' + (location.port === '8765' ? '' : ' --port ' + (location.port || '80'))
+
 export type Session = {
   id: number
   alert_count: number

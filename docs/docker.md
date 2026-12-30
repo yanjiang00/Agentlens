@@ -8,7 +8,7 @@
 | Docker Engine on Linux | Batch commands launched in the container and files in its workspace volume or mounted project |
 | Docker Desktop on macOS or Windows | The same Linux container workflow using Docker Desktop's Linux engine |
 
-The image targets Linux AMD64 and ARM64. Windows and macOS binaries installed on the host are unavailable in the container. The image includes Python and AgentLens. Bring your own Linux CLI in a derived image if you need additional tools. The [native workflow](../README.md#run-a-controlled-session) is useful for an agent already installed on Linux.
+The image targets Linux AMD64 and ARM64. Windows and macOS binaries installed on the host are unavailable in the container. The image includes Python and AgentLens. Bring your own Linux CLI in a derived image if you need additional tools. The [native workflow](sessions.md#run-a-controlled-session) is useful for an agent already installed on Linux.
 
 ## Start with an isolated workspace
 

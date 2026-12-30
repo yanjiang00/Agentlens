@@ -1,6 +1,6 @@
 # Product scope draft
 
-This document defines the v0.1 release goals. The [M7.1 Linux wheel](installation.md) includes [storage management](storage.md), export, [batch undo](batch-undo.md), [process discovery](processes.md), controlled pause and resume, opt-in agent launches and live output, [configurable local alerts](alerts.md), a [bounded non-interactive CLI validation](validation.md), [read-only MCP tools](mcp.md) and a [local stdio proxy](mcp-proxy.md).
+This document defines the v0.1 release goals. The [M7.2 Linux wheel](installation.md) includes [storage management](storage.md), export, [batch undo](batch-undo.md), [process discovery](processes.md), controlled pause and resume, opt-in agent launches and live output, [configurable local alerts](alerts.md), a [bounded non-interactive CLI validation](validation.md), [read-only MCP tools](mcp.md) and a [local stdio proxy](mcp-proxy.md).
 
 ## 1. Problem and audience
 

@@ -1,6 +1,6 @@
 # Development roadmap
 
-The [M7.1 technical preview](installation.md) adds a pipx-installable Linux wheel with the dashboard included. The [M5 server](mcp.md) remains read-only. PyPI publication remains pending.
+The [M7.3 walkthrough](../README.md) shows a file recovery in 15 seconds. The [Linux preview](installation.md#open-the-dashboard) opens the dashboard with a single command. The [M5 server](mcp.md) remains read-only. PyPI publication remains pending.
 
 The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite, an isolated wheel installation and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains pending.
 
@@ -118,15 +118,25 @@ Acceptance covers validated inputs, disabled rules, independent thresholds and d
 
 ## M7 Distribution and onboarding
 
-### M7.1 Install the Linux preview with pipx (current preview)
+### M7.1 Install the Linux preview with pipx
 
 Build a source distribution and a wheel with the dashboard and license notices. Share CLI behavior between the installed command and the module entry point. Keep the existing source and container workflows available.
 
 Acceptance requires [installing the wheel](../tests/package_smoke.py) outside the checkout in an isolated pipx environment. Exercise the CLI demo, dashboard assets, session history, diff and confirmed recovery without Node.js or Docker on the runtime PATH.
 
+### M7.2 Start the dashboard in one command
+
+Run `agentlens-rewind start` to launch a foreground service and open a private dashboard link. Reuse an existing service for the same store and port. Keep the two separate commands for scripts and containers.
+
+Acceptance covers headless sessions, browser failure, single-use tickets, conflicts, unchanged launch permissions, shutdown, an installed wheel and browser recovery.
+
+### M7.3 Show a real recovery (current preview)
+
+Show the diff, explicit confirmation and verified result in the [README](../README.md). Explain when a checkpoint can recover an untracked file. Keep the operating instructions, examples and limitations in the [documentation](README.md).
+
 ### Next steps
 
-Simplify service startup and first use, shorten the README around a recorded recovery example, then prepare a versioned release. Evaluate native macOS support and interactive terminal sessions with dedicated platform tests and user trials.
+Prepare a versioned release. Evaluate native macOS support and interactive terminal sessions with dedicated platform tests and user trials.
 
 ## Other proposed extensions
 

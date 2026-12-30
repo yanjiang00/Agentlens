@@ -15,7 +15,7 @@ The dashboard accepts up to 50 distinct paths. The combined preview is limited t
 
 ## Read the preview
 
-In the [mock demo](../README.md#try-the-dashboard), select the following changes before performing any individual undo.
+In the [mock demo](sessions.md#try-the-dashboard), select the following changes before performing any individual undo.
 
 | Selected change | Undo action | Result |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ In the [mock demo](../README.md#try-the-dashboard), select the following changes
 
 ![One confirmation with a separate reverse diff for each file](batch-undo.png)
 
-For example, a file edited at checkpoints 2 and 5 may have an earlier version at checkpoint 1. Undoing the last edit brings back the version just before checkpoint 5. Selecting an older row can cause a conflict if the file no longer matches the result of that edit. To compare specific checkpoints directly, use the [CLI](../README.md#recover-several-files-or-export-a-copy).
+For example, a file edited at checkpoints 2 and 5 may have an earlier version at checkpoint 1. Undoing the last edit brings back the version just before checkpoint 5. Selecting an older row can cause a conflict if the file no longer matches the result of that edit. To compare specific checkpoints directly, use the [CLI](recovery.md#recover-several-files-or-export-a-copy).
 
 ## Handle conflicts and interruptions
 

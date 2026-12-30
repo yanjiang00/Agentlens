@@ -1,5 +1,19 @@
 # Validation record
 
+## M7.3 Recovery walkthrough
+
+On 2026-12-30 Chromium recorded the [dashboard demo](sessions.md#try-the-dashboard) in a temporary project. The [15-second recording](restore.gif) shows the deletion of `draft.txt`, the diff, the reverse preview and the verified result in **Activity**. The restored draft matched its original text. The pricing code, configuration and new test matched their contents immediately before the undo.
+
+A separate disposable Git repository contained a staged file with additional unstaged edits and a new untracked draft. Between two manual checkpoints the draft was removed and a test file was created. Restoring only the draft preserved the test, the unstaged edit and the exact bytes of the Git index. Neither exercise called a model.
+
+## M7.2 One-command dashboard startup
+
+On 2026-12-30 all 114 Linux tests passed locally on each of Python 3.11, 3.12, 3.13 and 3.14. The [startup tests](../tests/test_start.py) used a temporary store, loopback sockets and a stand-in browser. They covered opening a tab, opting out, a failed browser command, headless startup, stale files, single-use tickets, a second invocation, unchanged workspace grants and cleanup after Ctrl+C. A listener on a different port received no connections. An occupied port produced no dashboard link.
+
+The TypeScript and Vite build passed. [Chromium](../tests/dashboard_smoke.py) checked the sign-in instructions on a custom port, connected with a link issued by `start --no-browser` against a running `serve` process and completed the recovery suite. The source archive and wheel passed strict metadata checks. The [pipx test](../tests/package_smoke.py) launched the installed `0.1.0.dev2` wheel, reopened the same service, inspected a diff and confirmed recovery of a deleted file.
+
+The local Docker check could not run. The WSL environment lacked the Docker socket and the Windows engine did not respond successfully. Container compatibility for this change still needs verification in CI.
+
 ## M7.1 Linux wheel
 
 On 2026-12-27 the Linux suite passed all 110 tests on each of Python 3.11, 3.12, 3.13 and 3.14. A separate [installation check](../tests/package_smoke.py) used pipx and Python 3.13.5 to install the local `agentlens-rewind` wheel outside the checkout. The runtime PATH contained only the pipx application directory. Both cancelling and confirming the CLI demo worked. With the service stopped, the CLI suggested the installed command without printing a traceback.
@@ -52,7 +66,7 @@ The [API tests](../tests/test_api.py) confirmed that an outstanding undo plan co
 
 On 2026-12-26 the Linux suite passed 79 tests on each of Python 3.11, 3.12, 3.13 and 3.14. The [rule tests](../tests/test_alerts.py) used synthetic timestamps and process samples to check thresholds, cooldowns, pauses, missing samples, unrecognized names and session isolation. A short-lived command changed 100 files and exited with an error. Its file alert was recorded before session completion and protection remained healthy.
 
-The [offline example](../README.md#review-session-alerts) used the MCP Python SDK and the local read-only server to produce two tool alerts. The TypeScript and Vite build passed. Chromium checked empty and populated alert views, the source event ID, navigation back to the latest calls, reload and a 360-pixel viewport. The [API tests](../tests/test_api.py) verified filtering, authorization, CLI output and history after a service restart. The AMD64 Compose test verified a file alert after container recreation and recovered the edited file.
+The [offline example](sessions.md#review-session-alerts) used the MCP Python SDK and the local read-only server to produce two tool alerts. The TypeScript and Vite build passed. Chromium checked empty and populated alert views, the source event ID, navigation back to the latest calls, reload and a 360-pixel viewport. The [API tests](../tests/test_api.py) verified filtering, authorization, CLI output and history after a service restart. The AMD64 Compose test verified a file alert after container recreation and recovered the edited file.
 
 No model was called. The fixtures establish rule behavior. False-positive rates on real agent workloads and suitable CPU and memory thresholds for different machines remain unmeasured.
 
@@ -98,7 +112,7 @@ AgentLens remains a technical preview. These results cover one authenticated CLI
 
 The local check on 2026-12-23 used Ubuntu 24.04.3 LTS on WSL2 x86_64, kernel `6.18.58.1-microsoft-standard-WSL2`, Python 3.13.5, and `codex-cli 0.180.0-alpha.5.1` with an existing ChatGPT login. Claude Code 2.1.319 also reported a local login, but its service rejected the expired session. No Claude compatibility claim is made.
 
-After [installing the service dependencies](../README.md#run-a-controlled-session), run the check as an ordinary Linux user with the tested CLI on PATH. The check consumes existing subscription quota. It refuses to run in CI, as root or without the explicit flag. It does not purchase access, sign in, or copy credentials.
+After [installing the service dependencies](sessions.md#run-a-controlled-session), run the check as an ordinary Linux user with the tested CLI on PATH. The check consumes existing subscription quota. It refuses to run in CI, as root or without the explicit flag. It does not purchase access, sign in, or copy credentials.
 
 ```sh
 .venv/bin/python -m scripts.validate_cli --live

@@ -1,6 +1,6 @@
 # Architecture draft
 
-The [M7.1 preview](installation.md) implements controlled sessions, live observation, [configurable local alerts](alerts.md), diffs, recovery and [storage management](storage.md). Both the CLI and dashboard support [ordered multi-file recovery](batch-undo.md). The dashboard can [discover local processes](processes.md), pause controlled sessions, display optional process output and inspect proxied tools. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
+The [M7.2 preview](installation.md) implements controlled sessions, live observation, [configurable local alerts](alerts.md), diffs, recovery and [storage management](storage.md). Both the CLI and dashboard support [ordered multi-file recovery](batch-undo.md). The dashboard can [discover local processes](processes.md), pause controlled sessions, display optional process output and inspect proxied tools. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 
@@ -137,6 +137,10 @@ Local locks coordinate only AgentLens itself. Repeated checks and atomic replace
 After a restart, inspect unfinished recovery journals and actual file contents. Classify each item as applied, not applied, or conflicting, then let the user choose how to proceed. Never clean up references needed by an unfinished recovery.
 
 ## 5. Local API
+
+The [start command](installation.md#open-the-dashboard) starts the service in the foreground. After the listener binds, the service writes its CLI credential and the bound port to `service.token` and `service.port` inside the private store. It issues the first dashboard ticket directly and starts the browser on a separate thread. A headless launch prints the link instead. Normal shutdown removes both files. A new service clears stale files only after acquiring the store's service lock.
+
+If another supervisor holds the lock, `start` requires a matching port before requesting a fresh ticket. The second invocation exits without changing the existing service. Launch options such as workspace grants require a restart. The separate `serve` command skips browser launch and ticket generation.
 
 The service listens on `127.0.0.1:8765` by default. Each startup creates a fresh bearer token in `service.token` in the private data directory. The CLI reads it automatically and sends `Authorization: Bearer <token>`. Anyone with this token can start commands with the service user's privileges. All requests must provide the matching loopback Host including the port. If supplied, Origin must match the service's HTTP origin.
 

@@ -4,7 +4,7 @@ Use Linux with Python 3.11–3.14 and [pipx](https://pipx.pypa.io/). The Python 
 
 ## Install a tested wheel
 
-1. Open a successful [main branch CI run](https://github.com/yanjiang00/Agentlens/actions/workflows/ci.yml?query=branch%3Amain) for M7.1 or later. Check the commit before installing. Download the `agentlens-rewind-linux` artifact and extract the ZIP into an empty directory. CI retains artifacts for 14 days. If the artifact is unavailable, [build a wheel](#build-a-wheel-from-source).
+1. Open a successful [main branch CI run](https://github.com/yanjiang00/Agentlens/actions/workflows/ci.yml?query=branch%3Amain) for M7.2 or later. Check the commit before installing. Download the `agentlens-rewind-linux` artifact and extract the ZIP into an empty directory. CI retains artifacts for 14 days. If the artifact is unavailable, [build a wheel](#build-a-wheel-from-source).
 2. In the directory containing the single `.whl` file, run
 
 ```sh
@@ -19,33 +19,38 @@ This project has no PyPI release. The `agentlens` distribution on PyPI belongs t
 
 ## Open the dashboard
 
-Start the local service in one terminal and leave it running.
+Start the local service and open the dashboard in your default browser.
 
 ```sh
-agentlens-rewind serve
+agentlens-rewind start
 ```
 
-In another terminal, generate a one-time link.
+Keep this terminal open. Closing a tab leaves the service running. After your sessions finish, press Ctrl+C in the original terminal to stop it. Running `start` again from another terminal opens a new tab and exits while the original service keeps running.
+
+On a headless machine, or if opening the browser fails, the terminal shows a one-time link. To request a link explicitly, run
 
 ```sh
-agentlens-rewind dashboard
+agentlens-rewind start --no-browser
 ```
 
 Open the link within 60 seconds. Keep it private. Select **Run demo** and wait for the mock agent to finish. Open **File changes**, inspect `draft.txt` and choose **Preview undo**. Confirm the path and select **Restore file**. The web demo keeps its temporary project and records the session in your local history.
 
-For regular use, replace `python3 -m agentlens` in the [source examples](../README.md#run-a-controlled-session) with `agentlens-rewind`. Keep global options before the command. Source examples that reference `scripts/` require a checkout.
+For scripts and service managers, `agentlens-rewind serve` runs without opening a browser or printing a ticket. `agentlens-rewind dashboard` prints a link for an existing service. Both commands remain available.
+
+For regular use, replace `python3 -m agentlens` in the [source examples](sessions.md#run-a-controlled-session) with `agentlens-rewind`. Keep global options before the command. Source examples that reference `scripts/` require a checkout.
 
 ## Troubleshooting
 
 - If the command is missing, run `pipx ensurepath` and reopen the terminal. Check `pipx list`.
 - To select a supported interpreter, pass `--python python3.13` to `pipx install` with that interpreter on PATH.
-- If port 8765 is busy, choose another port for both commands, for example `agentlens-rewind --port 8888 serve` and `agentlens-rewind --port 8888 dashboard`. Use the same data directory for both.
-- If the link expires or the service restarts, run the dashboard command again.
+- If another application uses port 8765, try `agentlens-rewind --port 8888 start`. Keep the same `--port` and `--data-dir` options before every command that connects to this service.
+- If the link expires, a browser reports success without opening a tab, or the service restarts, repeat `start --no-browser` for a fresh link.
+- To change workspace grants, executable paths or Node script matching, finish active sessions and stop the original service first. Start it with the desired [launch options](sessions.md#launch-a-local-agent). Reopening a running service leaves its permissions unchanged.
 - The wheel's `py3-none-any` suffix describes the Python code in the archive. Process supervision still needs Linux. For macOS and Windows see the [container instructions](docker.md).
 
 ## Upgrade or uninstall
 
-Finish controlled tasks, stop the service with Ctrl+C and [back up your history](../README.md#back-up-data-clean-up-or-uninstall). Run `pipx uninstall agentlens-rewind`. To upgrade, install the new wheel from a separate directory. Uninstalling the application leaves the history store and project files in place. The default store is `~/.local/share/agentlens`. Backups are unencrypted.
+Finish controlled tasks, stop the service with Ctrl+C and [back up your history](recovery.md#back-up-data-clean-up-or-uninstall). Run `pipx uninstall agentlens-rewind`. To upgrade, install the new wheel from a separate directory. Uninstalling the application leaves the history store and project files in place. The default store is `~/.local/share/agentlens`. Backups are unencrypted.
 
 ## Build a wheel from source
 

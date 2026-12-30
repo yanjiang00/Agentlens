@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -51,7 +52,8 @@ def dashboard(env, base):
         with client.open(Request(host + "/api/" + path, data, headers), timeout=10) as response:
             return json.load(response)
 
-    server = subprocess.Popen([*command, "serve"], cwd=base, env=env)
+    server = subprocess.Popen([*command, "start", "--no-browser"], cwd=base, env=env,
+                              stdout=subprocess.PIPE, text=True)
     try:
         for _ in range(150):
             if server.poll() is not None:
@@ -73,8 +75,12 @@ def dashboard(env, base):
         assert get(font).startswith(b"wOF2")
         assert b"react " in get("/assets/licenses.txt")
 
-        link = subprocess.check_output([*command, "dashboard"], cwd=base, env=env, text=True, timeout=10)
+        if not select.select([server.stdout], [], [], 10)[0]:
+            raise TimeoutError("Installed start command did not print a dashboard link")
+        link = server.stdout.readline().strip()
         assert link.startswith(host + "/#")
+        second = subprocess.check_output([*command, "start"], cwd=base, env=env, text=True, timeout=15).strip()
+        assert second.startswith(host + "/#") and second != link
         token = api("dashboard/connect", {"ticket": link.strip().split("#")[1]})["token"]
         headers["Authorization"] = "Bearer " + token
         number = api("demo", {})["id"]
@@ -97,6 +103,7 @@ def dashboard(env, base):
         if server.poll() is None:
             server.terminate()
             server.wait(timeout=10)
+        server.stdout.close()
 
 
 def main():

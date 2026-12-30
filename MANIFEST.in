@@ -2,3 +2,5 @@ include requirements.txt
 include web/index.html web/notices.mjs web/package.json web/package-lock.json web/tsconfig.json
 recursive-include web/src *.ts *.tsx *.css
 include scripts/*.py tests/*.py
+include docs/*.md docs/*.png docs/restore.gif
+include Dockerfile .dockerignore compose*.yaml .github/workflows/ci.yml

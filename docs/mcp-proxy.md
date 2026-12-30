@@ -4,7 +4,7 @@ Configure a controlled client to start the AgentLens proxy in place of its exist
 
 ## Try two calls offline
 
-Start the [local dashboard](../README.md#try-the-dashboard) and leave the service running. In another terminal at the repository root, run
+Start the [local dashboard](sessions.md#try-the-dashboard) and leave the service running. In another terminal at the repository root, run
 
 ```sh
 project=$(mktemp -d)
@@ -52,7 +52,7 @@ In Docker, use `agentlens proxy --label local-history -- agentlens mcp` as a chi
 - At startup the proxy matches the nearest active controlled ancestor, including itself, by Linux PID, boot ID and process start ticks in the selected store. It does not accept a session ID from the client. If the store is unavailable or no session matches, it warns on stderr and relays without logging.
 - Each observed outcome produces one `mcp_call` event. Its event ID identifies the record. The metadata includes the server label, tool name, outcome and elapsed milliseconds measured on a monotonic clock. The displayed time is the event recording time. The dashboard count is absent until a proxy starts. Zero means no outcomes have been recorded yet.
 - Labels and tool names are public metadata. Use 1–128 ASCII letters, digits, dots, underscores or hyphens. Other tool names are recorded as `[unrecognized]`. Request IDs are matched in memory. Arguments, response bodies, error messages and cancellation reasons are omitted from proxy history.
-- The server's stderr is inherited separately. A client can log sensitive data to stderr, output or files. If enabled, [live output](../README.md#watch-live-output) can expose this text. Checkpoints may contain files written by either process.
+- The server's stderr is inherited separately. A client can log sensitive data to stderr, output or files. If enabled, [live output](sessions.md#watch-live-output) can expose this text. Checkpoints may contain files written by either process.
 - The event history covers only this connection. Events near a file change cannot identify its author. A stopped proxy, logging failure or abrupt process exit can leave gaps. If a database write fails or the bounded queue fills, the proxy warns on stderr and continues forwarding.
 
 ## Protocol coverage

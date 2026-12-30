@@ -3,6 +3,7 @@
 import argparse
 import http.client
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -78,13 +79,16 @@ def parser(prog):
                      help="private storage outside the workspace")
     cli.add_argument("--port", type=int, default=8765, help="local service port (default 8765)")
     commands = cli.add_subparsers(dest="command", required=True)
-    service = commands.add_parser("serve", help="run the local session service")
+    service = argparse.ArgumentParser(add_help=False)
     service.add_argument("--match-node-scripts", action="store_true",
                          help="opt in to checking Node command prefixes for registered CLI scripts")
     service.add_argument("--allow-workspace", action="append", type=Path, default=[],
                          help="allow dashboard agent launches in this trusted directory (repeatable)")
     service.add_argument("--agent-path", action="append", default=[], metavar="NAME=PATH",
                          help="set an absolute executable for codex, claude or gemini (repeatable)")
+    commands.add_parser("serve", parents=[service], help="run the local session service")
+    start = commands.add_parser("start", parents=[service], help="start or reuse the service and open the dashboard")
+    start.add_argument("--no-browser", action="store_true", help="print a private one-time link instead of opening it")
     proxy = commands.add_parser("proxy", help="relay a local MCP stdio server and observe tool calls")
     proxy.add_argument("--label", default="stdio", help="public server label in history")
     proxy.add_argument("--timeout", type=int, default=300, help="observation deadline in seconds")
@@ -159,13 +163,38 @@ def rule_update(args, report):
     return {"revision": report["revision"], "settings": settings}
 
 
+def show_dashboard(port, ticket, *, no_browser):
+    url = f"http://127.0.0.1:{port}/#{ticket}"
+    if not no_browser and any(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "BROWSER")):
+        import webbrowser
+
+        try:
+            if webbrowser.open_new_tab(url):
+                print("Dashboard sent to your browser. If it does not open, repeat the command with --no-browser.",
+                      file=sys.stderr)
+                return
+        except (OSError, ValueError, webbrowser.Error):
+            pass
+    print("Open this private link once within 60 seconds.", file=sys.stderr)
+    print(url, flush=True)
+
+
 def request(args, prog):
-    token_file = args.data_dir.expanduser() / "service.token"
+    data = args.data_dir.expanduser()
+    token_file = data / "service.token"
+    endpoint = data / "service.port"
+    if endpoint.is_file():
+        active = endpoint.read_text()
+        if active != str(args.port):
+            hint = f"Use --port {active} before the command." if active.isdecimal() else "Check --port and --data-dir."
+            raise Refused(f"This data directory is served on another port. {hint}")
+    elif args.command == "start":
+        raise Refused("The existing service is not ready. Retry start or use dashboard with a running older version.")
     if not token_file.is_file():
         raise Refused(f"Start the local service with '{prog} serve' first")
     headers = {"Authorization": "Bearer " + token_file.read_text()}
     method, body = "GET", None
-    if args.command == "dashboard":
+    if args.command in {"dashboard", "start"}:
         method, path = "POST", "/api/dashboard/link"
     elif args.command == "run":
         argv = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
@@ -191,7 +220,7 @@ def request(args, prog):
             path += f"&session_id={args.id}"
             if args.alerts:
                 path += "&alerts=true"
-    connection = http.client.HTTPConnection("127.0.0.1", args.port)
+    connection = http.client.HTTPConnection("127.0.0.1", args.port, timeout=5 if args.command == "start" else None)
 
     def exchange(method, body):
         connection.request(method, path, body, headers)
@@ -206,7 +235,9 @@ def request(args, prog):
         if args.command == "alert-rules" and (update := rule_update(args, payload)):
             headers["Content-Type"] = "application/json"
             payload = exchange("POST", json.dumps(update))
-        if args.command == "dashboard":
+        if args.command == "start":
+            show_dashboard(args.port, payload["ticket"], no_browser=args.no_browser)
+        elif args.command == "dashboard":
             print(f"http://127.0.0.1:{args.port}/#{payload['ticket']}")
         else:
             print(json.dumps(payload, indent=2))
@@ -226,14 +257,31 @@ def dispatch(args, prog):
             raise Refused("Install the MCP dependencies from requirements.txt") from exc
         serve_stdio(args.workspace, args.data_dir, args.include_diffs)
         return
-    if args.command == "serve":
+    if args.command in {"serve", "start"}:
         try:
             from .api import serve
+            from .supervisor import ServiceRunning
         except ModuleNotFoundError as exc:
             raise Refused("Install the service dependencies from requirements.txt") from exc
+
+        def ready(ticket):
+            from threading import Thread
+
+            print("Keep this terminal open. Press Ctrl+C to stop the service.", file=sys.stderr)
+            # Some browser launchers block until the window closes.
+            Thread(target=show_dashboard, args=(args.port, ticket),
+                   kwargs={"no_browser": args.no_browser}, daemon=True).start()
+
         try:
             serve(args.data_dir, args.port, args.allow_workspace, args.agent_path,
-                  match_node_scripts=args.match_node_scripts)
+                  match_node_scripts=args.match_node_scripts,
+                  on_ready=ready if args.command == "start" else None)
+        except ServiceRunning:
+            if args.command != "start":
+                raise
+            if args.allow_workspace or args.agent_path or args.match_node_scripts:
+                raise Refused("Service already running. Restart it before changing launch settings.") from None
+            request(args, prog)
         except KeyboardInterrupt:
             return
         return
