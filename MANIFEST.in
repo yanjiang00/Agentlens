@@ -1,4 +1,4 @@
-include requirements.txt
+include README.md requirements.txt
 include web/index.html web/notices.mjs web/package.json web/package-lock.json web/tsconfig.json
 recursive-include web/src *.ts *.tsx *.css
 include scripts/*.py tests/*.py

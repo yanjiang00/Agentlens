@@ -4,7 +4,7 @@
 
 For a recorded session, open **File changes** after it ends. Select the file, review the diff and choose **Preview undo**. Check the reverse diff and confirm the exact path and action. The **Activity** tab records verified results. [Try the mock session](sessions.md#try-the-dashboard) to practice without using a real project.
 
-The examples below use a source checkout. With the Linux wheel, replace `python3 -m agentlens` with `agentlens-rewind`.
+The examples below use a source checkout. With the installed wheel, replace `python3 -m agentlens` with `agentlens-rewind`.
 
 ## Capture checkpoints manually
 

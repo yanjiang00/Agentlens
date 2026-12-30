@@ -79,10 +79,13 @@ def dashboard(env, base):
             raise TimeoutError("Installed start command did not print a dashboard link")
         link = server.stdout.readline().strip()
         assert link.startswith(host + "/#")
-        second = subprocess.check_output([*command, "start"], cwd=base, env=env, text=True, timeout=15).strip()
+        second = subprocess.check_output([*command, "start", "--no-browser"], cwd=base, env=env,
+                                         text=True, timeout=15).strip()
         assert second.startswith(host + "/#") and second != link
         token = api("dashboard/connect", {"ticket": link.strip().split("#")[1]})["token"]
         headers["Authorization"] = "Bearer " + token
+        supported = sys.platform == "linux"
+        assert api("agents")["capabilities"] == {"pause": supported, "discovery": supported}
         number = api("demo", {})["id"]
         for _ in range(200):
             if api(f"sessions/{number}")["ended"]:

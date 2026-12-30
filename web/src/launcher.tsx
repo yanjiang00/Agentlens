@@ -4,6 +4,7 @@ import { api, installedCLI, type Session } from './api'
 import { Dialog } from './dialogs'
 
 export type Catalog = {
+  capabilities: {pause: boolean, discovery: boolean}
   agents: {id: string, name: string, path: string | null}[]
   workspaces: string[]
   node_scripts: string[] | null

@@ -1,4 +1,4 @@
-name: CI and container releases
+name: CI and releases
 
 on:
   pull_request:
@@ -52,8 +52,12 @@ jobs:
           python -m pip install --only-binary=:all: build==1.6.1 pipx==1.22.0 twine==7.0.0
           python -m build
           python -m twine check --strict dist/*
+          python -m scripts.check_release dist
           python tests/package_smoke.py dist/*.whl
-      - name: Save tested Linux preview wheel
+      - name: Match the release tag to the tested distributions
+        if: matrix.python == '3.13' && github.event_name == 'push' && github.ref_type == 'tag'
+        run: python -m scripts.check_release dist --tag "$GITHUB_REF_NAME"
+      - name: Save tested preview wheel
         if: matrix.python == '3.13'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -61,6 +65,45 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
           retention-days: 14
+      - name: Stage the same wheel and source archive for native tests and release
+        if: matrix.python == '3.13'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: Native preview on ${{ matrix.runner }}
+    needs: tests
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-dist
+          path: dist
+      - name: Check native file recovery, process tracking and workspace locks
+        run: |
+          python -m pip install --only-binary=:all: -r requirements.txt pipx==1.22.0
+          PYTHONPATH=tests python -m unittest -v test_macos test_checkpoints \
+            test_sessions.Sessions.test_live_events_resource_sampling_lost_events_and_stop \
+            test_sessions.Sessions.test_distinct_workspaces_and_overlap_guard \
+            test_sessions.Sessions.test_surviving_child_is_monitored_until_last_write
+      - name: Install the staged wheel in a separate pipx home and verify recovery
+        run: python tests/package_smoke.py dist/*.whl
 
   container:
     name: Container ${{ matrix.arch }}
@@ -105,9 +148,47 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  release:
+    name: Attach tested distributions to the GitHub release
+    needs: [tests, macos, container]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-dist
+          path: dist
+      - name: Create the release for the existing tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+
+  pypi:
+    name: Publish tested distributions to PyPI
+    needs: release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: pypi
+      url: https://pypi.org/project/agentlens-rewind/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
   publish:
     name: Publish versioned image to GHCR
-    needs: [tests, container]
+    needs: [tests, macos, container]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

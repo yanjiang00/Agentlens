@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from . import workspace
+from .platforms import within
 from .activity import record
 from .workspace import Refused, parent, read_file, validate
 
@@ -199,7 +200,7 @@ def export_file(store, checkpoint_id, path, destination):
     if version is None:
         raise Refused(f"File absent at checkpoint {checkpoint_id}")
     directory = destination.parent.resolve(strict=True)
-    if directory.is_relative_to(store.root_path) or directory.is_relative_to(store.blobs.parent):
+    if within(directory, store.root_path) or within(directory, store.blobs.parent):
         raise Refused("Export outside the workspace and history directory")
     fd = os.open(directory, workspace.DIR_FLAGS)
     try:

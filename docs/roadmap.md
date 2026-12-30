@@ -2,7 +2,7 @@
 
 The [M7.3 walkthrough](../README.md) shows a file recovery in 15 seconds. The [Linux preview](installation.md#open-the-dashboard) opens the dashboard with a single command. The [M5 server](mcp.md) remains read-only. PyPI publication remains pending.
 
-The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite, an isolated wheel installation and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains pending.
+The [CI workflow](../.github/workflows/ci.yml) covers the Linux Python suite, Docker session recovery on Linux AMD64 and ARM64, and isolated wheel installation on Linux and macOS. Check the [validation record](validation.md) for completed runs.
 
 ## M0: Planning baseline
 
@@ -130,13 +130,17 @@ Run `agentlens-rewind start` to launch a foreground service and open a private d
 
 Acceptance covers headless sessions, browser failure, single-use tickets, conflicts, unchanged launch permissions, shutdown, an installed wheel and browser recovery.
 
-### M7.3 Show a real recovery (current preview)
+### M7.3 Show a real recovery
 
 Show the diff, explicit confirmation and verified result in the [README](../README.md). Explain when a checkpoint can recover an untracked file. Keep the operating instructions, examples and limitations in the [documentation](README.md).
 
-### Next steps
+### M7.4 Publish tested distributions
 
-Prepare a versioned release. Evaluate native macOS support and interactive terminal sessions with dedicated platform tests and user trials.
+Gate [GitHub and PyPI releases](releasing.md) on a matching stable version, validated package metadata and successful platform tests. Acceptance requires a public install with `pipx install agentlens-rewind` and verified recovery from a clean environment.
+
+### M7.5 Native Mac preview
+
+Test the same wheel on Apple silicon and Intel Macs. Verify monitoring, file exclusions, conflicts, diffs and confirmed undo. Limit pause, resume and external process discovery to Linux. Review both native CI results and collect real installation feedback before broadening support.
 
 ## Other proposed extensions
 
@@ -145,7 +149,7 @@ Prepare a versioned release. Evaluate native macOS support and interactive termi
 | 1 | More real CLIs and interactive terminal adapters | Actual user scenarios and compatibility tests for each tool |
 | 2 | Additional MCP transports | A tested authentication, lifecycle and compatibility matrix for each transport |
 | 3 | Expand process discovery to more runtimes and wrappers | Reliable entry-point evidence and a tested privacy boundary for each runtime |
-| 4 | macOS and Windows | Platform CI covering paths, file replacement, locking, permissions, and process control |
+| 4 | Additional Mac capabilities and native Windows support | Platform CI covering paths, file replacement, locking, permissions, and process control |
 | 5 | Per-task Git worktrees and conflict assistance | A demonstrated need for concurrent work on one project, with explicit merge and cleanup workflows |
 | 6 | Evaluate alert defaults and configurable retention | Real activity samples, storage-growth measurements and false-positive metrics |
 

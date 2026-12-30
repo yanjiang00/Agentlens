@@ -1,4 +1,4 @@
-"""Linux workspace access. All file operations are relative to open directories."""
+"""POSIX workspace access. All file operations are relative to open directories."""
 
 import fnmatch
 import hashlib
@@ -7,6 +7,8 @@ import secrets
 import stat
 from contextlib import contextmanager
 from dataclasses import dataclass
+
+from . import platforms
 
 MAX_BYTES = 10 * 1024**2
 MAX_FILES = 10_000
@@ -34,7 +36,14 @@ def digest(data):
 
 
 def excluded(name, patterns=EXCLUSIONS):
-    return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+    if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns):
+        return True
+    if not platforms.MACOS:
+        return False
+    # Keep literal glob matches above. Normalization can change the length of
+    # a single character matched by '?' or a character class.
+    key = platforms.comparison_key(name)
+    return any(fnmatch.fnmatchcase(key, platforms.comparison_key(pattern)) for pattern in patterns)
 
 
 def validate(path):
@@ -44,15 +53,28 @@ def validate(path):
     return parts
 
 
+def check_spelling(directory, name):
+    # A case-only rename can leave the old spelling resolvable on APFS.
+    # Never apply a recovery to an alias of the recorded entry.
+    if platforms.MACOS and name not in os.listdir(directory):
+        try:
+            os.stat(name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        raise Refused(f"Workspace entry spelling changed at {name!r}")
+
+
 @contextmanager
 def parent(root, path):
     *parts, name = validate(path)
     fd = os.dup(root)
     try:
         for part in parts:
+            check_spelling(fd, part)
             child = os.open(part, DIR_FLAGS, dir_fd=fd)
             os.close(fd)
             fd = child
+        check_spelling(fd, name)
         yield fd, name
     finally:
         os.close(fd)
@@ -137,6 +159,7 @@ def replace(directory, name, expected_stamp, target, data):
                 os.fchmod(fd, target.mode)
                 os.fsync(fd)
 
+        check_spelling(directory, name)
         if read_file(directory, name)[2] != expected_stamp:
             raise Refused("File changed during recovery")
         if target is None:

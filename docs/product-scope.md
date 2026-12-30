@@ -12,13 +12,13 @@ The initial product delivers controlled sessions and trustworthy file recovery. 
 
 | Capability | First release commitment |
 | --- | --- |
-| Platform | Linux with local disks; no support claim for other platforms yet |
+| Platform | Linux with local disks. The [native Mac preview](installation.md#native-macos-preview) targets controlled runs and recovery on APFS |
 | Workspace | One explicitly selected project directory; reject filesystem roots, the entire home directory, and overlapping controlled workspaces |
 | Concurrency | Separate directories may have separate sessions; only one controlled session per workspace at a time |
 | Process integration | Non-interactive child processes started by the launcher; mock agent first, then one validated real CLI |
 | Process information | PID, creation time, exit code, CPU, and memory; report child-process sampling failures separately |
 | Process control | Pause and resume verified members of a controlled Linux session. Request graceful termination before an explicit force stop |
-| External processes | Read-only executable, name and optional Node script matches, resource samples and OS status |
+| External processes | Linux only. Read-only executable, name and optional Node script matches, resource samples and OS status |
 | File history | Pre-launch baseline, available versions after changes, and a final checkpoint; creation, modification, and deletion |
 | Renames | Display moves when supported by reliable events; otherwise represent them as deletion and creation |
 | History views | Sessions, timeline, coverage status, affected paths, and text diffs |

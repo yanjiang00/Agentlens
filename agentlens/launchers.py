@@ -5,6 +5,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import platforms
 from .storage import store_paths
 from .workspace import DIR_FLAGS, Refused
 
@@ -49,6 +50,8 @@ class Program:
 
 class Launchers:
     def __init__(self, data, stack, workspaces=(), overrides=(), *, match_node_scripts=False):
+        if match_node_scripts and not platforms.LINUX:
+            raise Refused("--match-node-scripts is only available on Linux")
         self.projects = {}
         for workspace in workspaces:
             path, _ = store_paths(workspace, data)
@@ -75,7 +78,7 @@ class Launchers:
                 return None
             path = Path(candidate).resolve()
             if (not path.is_file() or not os.access(path, os.X_OK)
-                    or any(path.is_relative_to(folder) for folder in excluded)):
+                    or any(platforms.within(path, folder) for folder in excluded)):
                 if key in explicit:
                     raise Refused(f"Expected an executable outside the workspace and store for {key}")
                 return None
@@ -96,6 +99,7 @@ class Launchers:
                 for key, (name, _) in PROFILES.items()
             ],
             "workspaces": list(self.projects),
+            "capabilities": {"pause": platforms.LINUX, "discovery": platforms.LINUX},
             "node_scripts": [PROFILES[key][0] for key, program in self.programs.items()
                              if program.node_script] if self.node else None,
         }

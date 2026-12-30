@@ -7,6 +7,7 @@ from pathlib import Path
 
 import psutil
 
+from . import platforms
 from .launchers import PROFILES
 from .processes import start_ticks
 from .workspace import Refused
@@ -87,6 +88,8 @@ class Discovery:
         return None
 
     def scan(self, controlled):
+        if not platforms.LINUX:
+            raise Refused("External process discovery is only available on Linux")
         with self.lock:
             rows, samples = [], {}
             for pid in psutil.pids():

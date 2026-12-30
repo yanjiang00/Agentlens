@@ -54,7 +54,7 @@ function SessionList({rows, selected, select, pages, paginate}: {
   </>
 }
 
-function SessionView({id, onControl}: {id: number, onControl: (row: Session) => void}) {
+function SessionView({id, canPause, onControl}: {id: number, canPause: boolean, onControl: (row: Session) => void}) {
   const [session, setSession] = useState<Session>()
   const [summary, setSummary] = useState<Summary>()
   const [revision, setRevision] = useState(0)
@@ -130,9 +130,9 @@ function SessionView({id, onControl}: {id: number, onControl: (row: Session) => 
         <p className="path"><Folder />{s.root}</p>
       </div>
       {['running', 'paused', 'stopping'].includes(s.state) && <div className="controls">
-        {s.state === 'running' && s.exit_code == null &&
+        {canPause && s.state === 'running' && s.exit_code == null &&
           <button disabled={controlling} onClick={() => control('pause')}><Pause />Pause</button>}
-        {s.state === 'paused' && <button className="primary" disabled={controlling}
+        {canPause && s.state === 'paused' && <button className="primary" disabled={controlling}
           onClick={() => control('resume')}><Play />Resume</button>}
         <button disabled={controlling} className="stop" onClick={() => setStop(s.state === 'stopping' ? 'Force stop' : 'Stop')}>
           <Square />{s.state === 'stopping' ? 'Force stop' : 'Stop'}</button>
@@ -241,8 +241,8 @@ function Dashboard() {
       <header className="top">
         <button className="icon mobile" aria-label="Open sessions" onClick={() => setMenu(true)}><Menu /></button>
         <div className="crumb">Sessions {id > 0 && <><ChevronRight /><strong>Session #{id}</strong></>}</div>
-        <button className="browse" aria-label="External processes" title="External processes"
-          onClick={() => setProcesses(true)}><Monitor /><span>Processes</span></button>
+        {catalog?.capabilities.discovery && <button className="browse" aria-label="External processes" title="External processes"
+          onClick={() => setProcesses(true)}><Monitor /><span>Processes</span></button>}
         <button className="icon" aria-label="Help" onClick={() => setHelp(true)}><CircleHelp /></button>
         {id > 0 && <button className="demo" aria-label="Run demo" disabled={busy || !online} onClick={run}>
           <Play /><span>Run demo</span></button>}
@@ -252,7 +252,9 @@ function Dashboard() {
       <main>
         {error && <p className="warning">{error}</p>}
         {!online && <p role="status">Connecting to the local service…</p>}
-        {id > 0 ? <SessionView key={id} id={id} onControl={updated =>
+        {catalog && !catalog.capabilities.discovery &&
+          <p role="status">macOS preview · Pause, resume and external process discovery require Linux.</p>}
+        {id > 0 ? <SessionView key={id} id={id} canPause={!!catalog?.capabilities.pause} onControl={updated =>
           setRows(list => list?.map(row => row.id === updated.id ? updated : row))} /> : rows && <>
           {catalog && <div className="panel agents">
             <h3><Terminal />Local agents</h3>

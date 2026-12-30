@@ -1,6 +1,6 @@
 # AgentLens documentation
 
-[Project home](../README.md) · [Install the Linux preview](installation.md) · [Try the dashboard](sessions.md#try-the-dashboard)
+[Project home](../README.md) · [Install AgentLens](installation.md) · [Try the dashboard](sessions.md#try-the-dashboard)
 
 Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm undo in the local dashboard or terminal. A [read-only MCP server](mcp.md) lets a local client inspect one workspace. No model key or AI account is required.
 
@@ -8,7 +8,8 @@ Run a non-interactive command through the local service to capture a baseline, o
 
 | Document | Contents |
 | --- | --- |
-| [Installation](installation.md) | Linux wheel, pipx, troubleshooting, local builds and installation checks |
+| [Installation](installation.md) | Linux and macOS previews, pipx, troubleshooting, local builds and installation checks |
+| [Releasing](releasing.md) | Trusted publishing setup, release checks, GitHub downloads and PyPI verification |
 | [Sessions](sessions.md) | Dashboard demo, agent launches, live output and CLI examples |
 | [File recovery](recovery.md) | Checkpoints, diffs, undo, export, storage limits and uninstalling |
 | [Product scope](product-scope.md) | Target users, first release features, limitations, and acceptance scenarios |

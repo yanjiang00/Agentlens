@@ -45,13 +45,15 @@ The service uses Python, FastAPI, SQLite, psutil, and Watchdog. [Service depende
 
 One service holds a lock on `service.lock` per data directory. Each session has a monitor thread and a recursive Watchdog observer. Checkpoint writers acquire the same store lock used by manual CLI commands. A session reserves its resolved workspace in SQLite before capture and releases it after completion. The launcher waits on a pipe until the baseline, process identity, and monitor are ready. If the service dies before releasing the launcher, EOF cancels execution.
 
-The monitor samples members of the Linux OS session about every 200 ms. CPU is the aggregate over successive samples and may exceed 100% across cores. RSS sums resident bytes and can count shared pages more than once. Very short runs may end before a second CPU sample. Each session row retains the most recent sample.
+The launcher inherits the open workspace directory, changes into it with `fchdir` and closes the descriptor before executing the command. The monitor samples members of the OS session about every 200 ms. CPU is the aggregate over successive samples and may exceed 100% across cores. RSS sums resident bytes and can count shared pages more than once. Very short runs may end before a second CPU sample. Each session row retains the most recent sample.
 
 The observer coalesces changes into a scan request. The service scans the entire workspace on a request, after five seconds without a scan, and after the last known session member exits. It retries failed captures twice. Unchanged intermediate scans produce no checkpoint. A changed manifest and its events commit together. Renames appear as deletion and creation. A failed final scan leaves `final` unset. Full scans and the shared store lock favor small workspaces.
 
 On restart the service checks unresolved sessions without taking control of surviving processes. An unverified session stays locked as `unknown` until a check finds no survivors. Listing sessions or requesting a new launch triggers another check. Sessions that lost their monitor finish as `interrupted` and retain their committed checkpoints.
 
-New sessions also persist the Linux boot ID and leader start ticks from `/proc` alongside the epoch timestamp. The monitor compares kernel ticks across clock adjustments and checks the boot ID during restart reconciliation. Older rows without that information retain the epoch-based check.
+New Linux sessions persist the boot ID and leader start ticks from `/proc` alongside the epoch timestamp. The Mac preview stores a namespaced `kern.bootsessionuuid` and the process creation time in microseconds. An unavailable or malformed boot UUID prevents the launcher from opening its gate. Both backends check the boot ID during restart reconciliation. Older rows without that information retain the epoch-based check.
+
+`GET /api/agents` reports `capabilities.pause` and `capabilities.discovery`. The Mac dashboard explains why these controls are unavailable. The service also rejects unsupported requests from direct API clients.
 
 ## 2. Sessions and processes
 

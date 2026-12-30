@@ -1,10 +1,10 @@
-# Install the AgentLens Linux preview
+# Install AgentLens
 
-Use Linux with Python 3.11–3.14 and [pipx](https://pipx.pypa.io/). The Python wheel includes the dashboard, fonts and license notices. Installing dependencies normally needs network access. The demo runs offline without Node.js, Docker, an AI account or an API key.
+Use [pipx](https://pipx.pypa.io/) with Python 3.11–3.14 on Linux or Python 3.13 for the [macOS preview](#native-macos-preview). The wheel includes the dashboard, fonts and license notices. Installing dependencies normally needs network access. The demo runs offline without Node.js, Docker, an AI account or an API key.
 
 ## Install a tested wheel
 
-1. Open a successful [main branch CI run](https://github.com/yanjiang00/Agentlens/actions/workflows/ci.yml?query=branch%3Amain) for M7.2 or later. Check the commit before installing. Download the `agentlens-rewind-linux` artifact and extract the ZIP into an empty directory. CI retains artifacts for 14 days. If the artifact is unavailable, [build a wheel](#build-a-wheel-from-source).
+1. Open a successful [main branch CI run](https://github.com/yanjiang00/Agentlens/actions/workflows/ci.yml?query=branch%3Amain). Check the commit before installing. Download the `python-dist` artifact and extract the ZIP into an empty directory. On Linux, the `agentlens-rewind-linux` artifact also provides the wheel alone, including for earlier M7.2 builds. CI retains artifacts for 14 days. If unavailable, [build a wheel](#build-a-wheel-from-source).
 2. In the directory containing the single `.whl` file, run
 
 ```sh
@@ -15,7 +15,15 @@ agentlens-rewind demo
 
 3. Review the three changes. Type `yes` to restore `main.py` or press Enter to cancel. The CLI demo uses a temporary project and removes it on exit.
 
-This project has no PyPI release. The `agentlens` distribution on PyPI belongs to another project. Use the local wheel path including `./`. The console command is `agentlens-rewind`. pipx isolates the internal `agentlens` Python package from other applications.
+The [first PyPI release](releasing.md) is pending. Until the project publishes its own distribution, use the local wheel path including `./`. The `agentlens` distribution on PyPI belongs to another project. The console command is `agentlens-rewind`.
+
+## Native macOS preview
+
+Use the wheel from a build where **both** native macOS jobs passed. The preview targets Apple silicon and Intel Macs running macOS 15 with a local APFS project. Try the dashboard demo before using a real project. Controlled commands, file monitoring, diffs and confirmed undo are the focus of the preview.
+
+Pause, resume, external process discovery and `--match-node-scripts` require Linux. For a Mac agent, launch a non-interactive command through the [local service](sessions.md#run-a-controlled-session). If the browser stays closed, use `start --no-browser`.
+
+Use consistent path spelling. The Mac preview folds case and Unicode variants when checking exclusions and overlapping paths, even on case-sensitive volumes. Recovery refuses a path that resolves to a differently spelled directory entry. Checkpoints preserve file contents and basic permissions. They omit Finder tags, extended attributes and ACLs.
 
 ## Open the dashboard
 
@@ -46,7 +54,7 @@ For regular use, replace `python3 -m agentlens` in the [source examples](session
 - If another application uses port 8765, try `agentlens-rewind --port 8888 start`. Keep the same `--port` and `--data-dir` options before every command that connects to this service.
 - If the link expires, a browser reports success without opening a tab, or the service restarts, repeat `start --no-browser` for a fresh link.
 - To change workspace grants, executable paths or Node script matching, finish active sessions and stop the original service first. Start it with the desired [launch options](sessions.md#launch-a-local-agent). Reopening a running service leaves its permissions unchanged.
-- The wheel's `py3-none-any` suffix describes the Python code in the archive. Process supervision still needs Linux. For macOS and Windows see the [container instructions](docker.md).
+- The wheel's `py3-none-any` suffix describes the Python code in the archive. For Windows or a Linux container on macOS, see the [container instructions](docker.md).
 
 ## Upgrade or uninstall
 
@@ -63,6 +71,7 @@ npm --prefix web ci --ignore-scripts --no-audit --no-fund
 npm --prefix web run build
 .venv/bin/python -m build
 .venv/bin/python -m twine check --strict dist/*
+.venv/bin/python -m scripts.check_release dist
 .venv/bin/python tests/package_smoke.py dist/*.whl
 ```
 

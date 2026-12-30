@@ -9,6 +9,7 @@ from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .platforms import within
 from .workspace import DIR_FLAGS, Refused, Version, digest, read_file, scan
 
 BUDGET = 1024**3
@@ -149,7 +150,7 @@ class WorkspaceHistory(History):
     def require_idle(self):
         for path, key in self.db.execute("SELECT root, workspace FROM sessions WHERE ended IS NULL"):
             other = Path(path)
-            if (self.root_path.is_relative_to(other) or other.is_relative_to(self.root_path)
+            if (within(self.root_path, other) or within(other, self.root_path)
                     or json.loads(key)[1:] == json.loads(self.workspace)[1:]):
                 raise Refused(f"Workspace overlaps an active or unverified session at {path!r}")
 
@@ -275,9 +276,9 @@ def database(data, *, initialize=False):
 def store_paths(workspace, data_dir):
     root_path = Path(workspace).resolve(strict=True)
     data = Path(data_dir).expanduser().resolve()
-    if root_path in (Path("/"), Path.home().resolve()):
+    if root_path == Path("/") or root_path.samefile(Path.home()):
         raise Refused("Select a project directory below the filesystem root or home")
-    if data.is_relative_to(root_path) or root_path.is_relative_to(data):
+    if within(data, root_path) or within(root_path, data):
         raise Refused("The data directory and workspace must be separate")
     return root_path, data
 

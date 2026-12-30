@@ -12,7 +12,7 @@ import psutil
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from . import alert_rules, processes
+from . import alert_rules, platforms, processes
 from .activity import publish, record, session_rows, update
 from .alerts import Detector
 from .output import Output, RECENT_SESSIONS
@@ -155,6 +155,8 @@ class Supervisor:
         return job
 
     def pause(self, number):
+        if not platforms.LINUX:
+            raise Refused("Pause and resume are only available on Linux")
         with self.lock:
             job = self.controlled(number)
             if job.pause or job.stop_at or job.process.poll() is not None:
@@ -172,6 +174,8 @@ class Supervisor:
                 raise
 
     def resume(self, number):
+        if not platforms.LINUX:
+            raise Refused("Pause and resume are only available on Linux")
         with self.lock:
             job = self.controlled(number)
             if not job.pause:
@@ -222,7 +226,7 @@ class Job:
                 self.pause = None
 
     def start(self, root, store, argv, program, capture_output):
-        self.observer.schedule(self.hints, self.path, recursive=True)
+        self.observer.schedule(self.hints, str(self.path), recursive=True)
         self.observer.start()
         self.previous = store.capture(
             root, publish=lambda db, cp: publish(db, self.number, None, cp, "baseline"),

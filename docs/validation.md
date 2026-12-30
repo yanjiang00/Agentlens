@@ -1,5 +1,11 @@
 # Validation record
 
+## M7.4 Release preparation and M7.5 Mac preview
+
+On 2026-12-30 the Linux suite passed 121 tests on each of Python 3.11, 3.12, 3.13 and 3.14. TypeScript, Vite, the Chromium recovery test and actionlint passed. The [release checks](../tests/test_release.py) covered development versions, mismatched tags, stale files, incorrect project names and inconsistent metadata. An isolated copy with version `0.1.0` passed strict distribution checks, accepted `v0.1.0` and rejected `v0.1.1`. Its pipx installation completed the CLI and dashboard recovery tests. No tag or public package was created.
+
+The [Mac preview tests](../tests/test_macos.py) exercised process creation times, controlled edits, diff, undo, unsupported controls and path handling on Linux with a stand-in boot UUID. A separate failure case checked malformed UUID handling. Chromium received a simulated Mac capability response, hid the Linux controls and completed a demo. The [workflow](../.github/workflows/ci.yml) schedules native macOS 15 jobs on Apple silicon and Intel with Python 3.13, the real boot identifier and the same wheel as Linux. Native validation remains pending.
+
 ## M7.3 Recovery walkthrough
 
 On 2026-12-30 Chromium recorded the [dashboard demo](sessions.md#try-the-dashboard) in a temporary project. The [15-second recording](restore.gif) shows the deletion of `draft.txt`, the diff, the reverse preview and the verified result in **Activity**. The restored draft matched its original text. The pricing code, configuration and new test matched their contents immediately before the undo.
@@ -12,7 +18,7 @@ On 2026-12-30 all 114 Linux tests passed locally on each of Python 3.11, 3.12, 3
 
 The TypeScript and Vite build passed. [Chromium](../tests/dashboard_smoke.py) checked the sign-in instructions on a custom port, connected with a link issued by `start --no-browser` against a running `serve` process and completed the recovery suite. The source archive and wheel passed strict metadata checks. The [pipx test](../tests/package_smoke.py) launched the installed `0.1.0.dev2` wheel, reopened the same service, inspected a diff and confirmed recovery of a deleted file.
 
-The local Docker check could not run. The WSL environment lacked the Docker socket and the Windows engine did not respond successfully. Container compatibility for this change still needs verification in CI.
+The local WSL environment lacked a working Docker socket. Both AMD64 and ARM64 container jobs passed in [GitHub Actions for 5b79b52](https://github.com/yanjiang00/Agentlens/actions/runs/52699633702).
 
 ## M7.1 Linux wheel
 

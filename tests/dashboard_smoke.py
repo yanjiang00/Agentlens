@@ -303,6 +303,22 @@ def exercise(page, cli, tmp, external):
     dialog.get_by_role("button", name="Undo 11 files").click()
     page.get_by_text("Undo verified for 11 files").wait_for()
     assert [item.name for item in bulk.iterdir()] == ["item-01"]
+
+    # Exercise the Mac capability response in Chromium on the Linux runner.
+    def mac_catalog(route):
+        response = route.fetch()
+        catalog = response.json()
+        catalog["capabilities"] = {"pause": False, "discovery": False}
+        route.fulfill(response=response, json=catalog)
+
+    page.route(origin + "api/agents", mac_catalog)
+    page.reload()
+    page.get_by_text("macOS preview", exact=False).wait_for()
+    assert not page.get_by_role("button", name="External processes").count()
+    page.get_by_role("button", name="Run demo").click()
+    page.get_by_role("button", name="Stop", exact=True).wait_for()
+    assert not page.get_by_role("button", name="Pause", exact=True).count()
+    page.locator("h1 .badge.exited").wait_for()
     assert not errors, errors
 
 

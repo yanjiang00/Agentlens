@@ -6,9 +6,9 @@ Launch a command through AgentLens. It saves a local checkpoint before the comma
 
 ![A mock agent deletes draft.txt. The user reviews the diff, restores the file and sees the verified result in Activity.](docs/restore.gif)
 
-## Try it on Linux
+## Try it on Linux or macOS (preview)
 
-Download `agentlens-rewind-linux` from a [successful main build](https://github.com/yanjiang00/Agentlens/actions/workflows/ci.yml?query=branch%3Amain) for M7.2 or later. Unzip it and run this in the extracted folder with [pipx](https://pipx.pypa.io/) and Python 3.11–3.14.
+Download `python-dist` from a [successful main build](https://github.com/yanjiang00/Agentlens/actions/workflows/ci.yml?query=branch%3Amain) with both native Mac checks passing. Unzip it and run this in the extracted folder with [pipx](https://pipx.pypa.io/) and Python 3.13.
 
 ```sh
 pipx install ./agentlens_rewind-*.whl && agentlens-rewind start

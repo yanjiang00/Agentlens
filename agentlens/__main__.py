@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import __version__
+from . import __version__, platforms
 from .recovery import changes, export_file, reconcile, undo, undo_many
 from .storage import OutsideCoverage, open_store
 from .workspace import Refused, validate
@@ -72,7 +72,7 @@ Path("notes.txt").unlink()
 
 
 def parser(prog):
-    cli = argparse.ArgumentParser(prog=prog, description="Inspect local file checkpoints on Linux.")
+    cli = argparse.ArgumentParser(prog=prog, description="Inspect local file checkpoints on Linux and macOS.")
     cli.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     cli.add_argument("--workspace", type=Path, default=Path.cwd(), help="project directory")
     cli.add_argument("--data-dir", type=Path, default=Path.home() / ".local/share/agentlens",
@@ -81,7 +81,7 @@ def parser(prog):
     commands = cli.add_subparsers(dest="command", required=True)
     service = argparse.ArgumentParser(add_help=False)
     service.add_argument("--match-node-scripts", action="store_true",
-                         help="opt in to checking Node command prefixes for registered CLI scripts")
+                         help="opt in to checking Node command prefixes for registered CLI scripts (Linux only)")
     service.add_argument("--allow-workspace", action="append", type=Path, default=[],
                          help="allow dashboard agent launches in this trusted directory (repeatable)")
     service.add_argument("--agent-path", action="append", default=[], metavar="NAME=PATH",
@@ -102,9 +102,9 @@ def parser(prog):
                      help="share recent stdout and stderr with all connected dashboards in memory")
     run.add_argument("argv", nargs=argparse.REMAINDER, help="-- PROGRAM [ARG ...]")
     listing = commands.add_parser("sessions", help="list controlled sessions as JSON")
-    commands.add_parser("processes", help="list external CLI process matches (read-only)")
+    commands.add_parser("processes", help="list external CLI process matches (read-only, Linux only)")
     for action in ("pause", "resume"):
-        control = commands.add_parser(action, help=f"{action} a controlled session")
+        control = commands.add_parser(action, help=f"{action} a controlled session (Linux only)")
         control.add_argument("id", type=int)
     events = commands.add_parser("events", help="read session activity as JSON")
     events.add_argument("id", type=int)
@@ -165,7 +165,8 @@ def rule_update(args, report):
 
 def show_dashboard(port, ticket, *, no_browser):
     url = f"http://127.0.0.1:{port}/#{ticket}"
-    if not no_browser and any(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "BROWSER")):
+    if not no_browser and (platforms.MACOS or any(
+            os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "BROWSER"))):
         import webbrowser
 
         try:
