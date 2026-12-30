@@ -1,5 +1,13 @@
 # Validation record
 
+## M7.1 Linux wheel
+
+On 2026-12-27 the Linux suite passed all 110 tests on each of Python 3.11, 3.12, 3.13 and 3.14. A separate [installation check](../tests/package_smoke.py) used pipx and Python 3.13.5 to install the local `agentlens-rewind` wheel outside the checkout. The runtime PATH contained only the pipx application directory. Both cancelling and confirming the CLI demo worked. With the service stopped, the CLI suggested the installed command without printing a traceback.
+
+The TypeScript and Vite build passed. A packaging attempt in a temporary checkout without dashboard assets stopped with build instructions. The [normal build](installation.md#build-a-wheel-from-source) produced a source archive and built the wheel from it. Both passed `twine check --strict`. The wheel's Python files and dashboard assets matched the checkout byte for byte, and its dependencies matched `requirements.txt`.
+
+The installed service served the JavaScript, CSS, font and license notices. The mock session recorded four changed files. The test read a diff and confirmed recovery of `draft.txt`. A separate Chromium run opened the installed dashboard, started the demo, previewed the undo and verified the restored file on disk. These checks used local artifacts and no model calls. PyPI publication and native macOS and Windows support remain pending.
+
 ## M6.9 configurable alert rules
 
 On 2026-12-27 all 110 tests passed locally on Linux with each of Python 3.11, 3.12, 3.13 and 3.14. One concurrent Python 3.13 run ended with SIGTERM. A full rerun passed without code changes.

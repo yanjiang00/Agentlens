@@ -1,8 +1,8 @@
 # Development roadmap
 
-The [M6.9 technical preview](alerts.md) adds configurable alert rules. The [M5 server](mcp.md) remains read-only. Publication remains pending.
+The [M7.1 technical preview](installation.md) adds a pipx-installable Linux wheel with the dashboard included. The [M5 server](mcp.md) remains read-only. PyPI publication remains pending.
 
-The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains in M6.
+The [CI and container workflow](../.github/workflows/ci.yml) covers the Python test suite, an isolated wheel installation and Docker session recovery on Linux AMD64 and ARM64. Native macOS and Windows support remains pending.
 
 ## M0: Planning baseline
 
@@ -110,13 +110,25 @@ Select file changes across pages of one finished session, review each reverse di
 
 Acceptance covers mixed checkpoint pairs, explicit cancellation, manual edits after preview, released checkpoints, invalid selections, partial failure, single-use confirmation, mobile layout and preservation of unselected files.
 
-### M6.9 Configurable alert rules (current preview)
+### M6.9 Configurable alert rules
 
 Edit the five alert rules in the dashboard or CLI. Preserve the defaults for existing installations and keep the launch settings with each new session.
 
 Acceptance covers validated inputs, disabled rules, independent thresholds and durations, concurrent edits, persistence after restart, session isolation and inspecting historical settings.
 
-### Remaining work
+## M7 Distribution and onboarding
+
+### M7.1 Install the Linux preview with pipx (current preview)
+
+Build a source distribution and a wheel with the dashboard and license notices. Share CLI behavior between the installed command and the module entry point. Keep the existing source and container workflows available.
+
+Acceptance requires [installing the wheel](../tests/package_smoke.py) outside the checkout in an isolated pipx environment. Exercise the CLI demo, dashboard assets, session history, diff and confirmed recovery without Node.js or Docker on the runtime PATH.
+
+### Next steps
+
+Simplify service startup and first use, shorten the README around a recorded recovery example, then prepare a versioned release. Evaluate native macOS support and interactive terminal sessions with dedicated platform tests and user trials.
+
+## Other proposed extensions
 
 | Priority | Extension | Evidence needed before starting |
 | --- | --- | --- |

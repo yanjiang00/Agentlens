@@ -2,15 +2,27 @@
 
 Inspect file changes during a coding session and undo a change after reviewing the diff.
 
-**M6.9 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
+**M7.1 technical preview · Linux · Python 3.11–3.14 · Docker for AMD64 and ARM64**
 
 Run a non-interactive command through the local service to capture a baseline, observe changes, and save a final checkpoint. Review the timeline, compare file versions, and confirm undo in the local dashboard or terminal. A [read-only MCP server](docs/mcp.md) lets a local client inspect one workspace. No model key or AI account is required.
+
+## Install the Linux preview
+
+Download and unzip the `agentlens-rewind-linux` artifact from a [successful main branch build](https://github.com/yanjiang00/Agentlens/actions/workflows/ci.yml?query=branch%3Amain) for M7.1 or later. In the directory containing the wheel, with [pipx](https://pipx.pypa.io/) on PATH, run
+
+```sh
+pipx install ./agentlens_rewind-*.whl && agentlens-rewind demo
+```
+
+Type `yes` to restore one file in a temporary project. The wheel includes the dashboard. No Node.js, Docker or model account is needed. This preview has no PyPI release. The package named `agentlens` on PyPI belongs to another project.
 
 ![AgentLens showing four observed file changes and six checkpoints in a mock session](docs/dashboard.png)
 
 ## Try the dashboard
 
-On Linux, build the interface with Node.js 22.12+ and npm. Start the Python service from the repository root. For a container with the dashboard already bundled, follow the [Docker dashboard instructions](docs/docker.md#open-the-dashboard).
+With the wheel installed, run `agentlens-rewind serve` in one terminal and `agentlens-rewind dashboard` in another. Open the private link and select **Run demo**. See the [installation guide](docs/installation.md) for troubleshooting, uninstallation and building a wheel.
+
+For a source checkout, build the interface with Node.js 22.12+ and npm. Start the Python service from the repository root. For a container, follow the [Docker dashboard instructions](docs/docker.md#open-the-dashboard).
 
 ```sh
 python3 -m venv .venv
@@ -311,6 +323,7 @@ The [M4 validation record](docs/validation.md) covers an authenticated non-inter
 
 | Document | Contents |
 | --- | --- |
+| [Installation](docs/installation.md) | Linux wheel, pipx, troubleshooting, local builds and installation checks |
 | [Product scope](docs/product-scope.md) | Target users, first release features, limitations, and acceptance scenarios |
 | [Architecture](docs/architecture.md) | Components, data flow, snapshots, and recovery constraints |
 | [Batch undo](docs/batch-undo.md) | Select changes across pages, verify results and handle conflicts |

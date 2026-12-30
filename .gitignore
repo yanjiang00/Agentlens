@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 web/node_modules/
 agentlens/static/
+/build/
+/dist/
+/*.egg-info/

@@ -1,6 +1,6 @@
 # Architecture draft
 
-The [M6.9 preview](../README.md) implements controlled sessions, live observation, [configurable local alerts](alerts.md), diffs, recovery and [storage management](storage.md). Both the CLI and dashboard support [ordered multi-file recovery](batch-undo.md). The dashboard can [discover local processes](processes.md), pause controlled sessions, display optional process output and inspect proxied tools. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
+The [M7.1 preview](installation.md) implements controlled sessions, live observation, [configurable local alerts](alerts.md), diffs, recovery and [storage management](storage.md). Both the CLI and dashboard support [ordered multi-file recovery](batch-undo.md). The dashboard can [discover local processes](processes.md), pause controlled sessions, display optional process output and inspect proxied tools. The MCP server reads the same history through a read-only SQLite connection. See [repository research](repository-research.md) for supporting references.
 
 ## 1. Deployment and components
 

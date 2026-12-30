@@ -1,4 +1,4 @@
-"""Run with python -m agentlens from the repository root."""
+"""Shared CLI for the installed command and python -m agentlens."""
 
 import argparse
 import http.client
@@ -9,6 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from . import __version__
 from .recovery import changes, export_file, reconcile, undo, undo_many
 from .storage import OutsideCoverage, open_store
 from .workspace import Refused, validate
@@ -69,9 +70,9 @@ Path("notes.txt").unlink()
                 print("Cancelled. No recovery applied.")
 
 
-def parser():
-    cli = argparse.ArgumentParser(prog="python3 -m agentlens",
-                                  description="Inspect local file checkpoints on Linux.")
+def parser(prog):
+    cli = argparse.ArgumentParser(prog=prog, description="Inspect local file checkpoints on Linux.")
+    cli.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     cli.add_argument("--workspace", type=Path, default=Path.cwd(), help="project directory")
     cli.add_argument("--data-dir", type=Path, default=Path.home() / ".local/share/agentlens",
                      help="private storage outside the workspace")
@@ -158,10 +159,10 @@ def rule_update(args, report):
     return {"revision": report["revision"], "settings": settings}
 
 
-def request(args):
+def request(args, prog):
     token_file = args.data_dir.expanduser() / "service.token"
     if not token_file.is_file():
-        raise Refused("Start the local service with 'python3 -m agentlens serve' first")
+        raise Refused(f"Start the local service with '{prog} serve' first")
     headers = {"Authorization": "Bearer " + token_file.read_text()}
     method, body = "GET", None
     if args.command == "dashboard":
@@ -213,8 +214,7 @@ def request(args):
         connection.close()
 
 
-def main():
-    args = parser().parse_args()
+def dispatch(args, prog):
     if args.command == "proxy":
         from .mcp_proxy import run_proxy
         argv = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
@@ -238,7 +238,7 @@ def main():
             return
         return
     if args.command in {"run", "sessions", "events", "stop", "pause", "resume", "processes", "dashboard", "alert-rules"}:
-        request(args)
+        request(args, prog)
         return
     if args.command == "demo":
         demo()
@@ -293,11 +293,15 @@ def main():
                 print("Cancelled. No recovery applied.")
 
 
-if __name__ == "__main__":
+def main(prog="agentlens-rewind"):
     try:
-        main()
+        dispatch(parser(prog).parse_args(), prog)
     except (Refused, OSError, sqlite3.Error, subprocess.CalledProcessError, OverflowError,
             http.client.HTTPException, json.JSONDecodeError) as exc:
         sys.exit(f"AgentLens error - {exc}")
     except (EOFError, KeyboardInterrupt):
         sys.exit("Interrupted. Run history to check any pending recovery.")
+
+
+if __name__ == "__main__":
+    main("python3 -m agentlens")

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentlens-rewind"
+dynamic = ["version", "dependencies"]
+description = "Inspect coding agent sessions and undo selected file changes locally."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development",
+]
+
+[project.urls]
+Repository = "https://github.com/yanjiang00/Agentlens"
+Documentation = "https://github.com/yanjiang00/Agentlens/blob/main/docs/installation.md"
+Issues = "https://github.com/yanjiang00/Agentlens/issues"
+
+[project.scripts]
+agentlens-rewind = "agentlens.__main__:main"
+
+[tool.setuptools]
+packages = ["agentlens"]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = {attr = "agentlens.__version__"}
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.package-data]
+agentlens = ["static/index.html", "static/assets/*.js", "static/assets/*.css", "static/assets/*.woff2", "static/assets/licenses.txt"]
